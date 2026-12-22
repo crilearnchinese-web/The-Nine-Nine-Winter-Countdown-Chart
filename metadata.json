@@ -1,0 +1,6 @@
+{
+  "name": "冬至九九消寒图 · 手势点梅",
+  "description": "冬至九九消寒图体感交互画卷：通过摄像头手势动作捕捉或触控御笔，日染一瓣，八十一瓣尽而春深。",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
