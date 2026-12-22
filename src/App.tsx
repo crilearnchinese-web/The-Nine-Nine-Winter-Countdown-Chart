@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { ScrollCanvas } from './components/ScrollCanvas';
+import { ShareButtonsBar } from './components/ShareButtonsBar';
 import {
   createInitialPetals,
   getSolarPhaseInfo,
@@ -19,6 +20,7 @@ import {
 } from './constants/xiaoHanData';
 import { GameState, PetalState, PigmentId, SolsticeTrivia } from './types/xiaoHan';
 import { xiaoHanAudio } from './utils/audioSynth';
+import { decodeCodeToPigments, encodePetalsToCode } from './utils/shareCodec';
 
 const STORAGE_KEY = 'xiaohan_plum_scroll_v1';
 
@@ -50,11 +52,41 @@ function loadSavedScroll(): { petals: PetalState[]; activePigment: PigmentId } {
   }
 }
 
+function loadSharedArtFromUrl(): { code: string; petals: PetalState[] } | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const code = new URLSearchParams(window.location.search).get('art');
+    const pigments = decodeCodeToPigments(code);
+    if (!code || !pigments) return null;
+    const shared = createInitialPetals();
+    pigments.forEach((pg, idx) => {
+      if (pg) {
+        shared[idx].coloredBy = pg;
+        shared[idx].bloomProgress = 1;
+      }
+    });
+    return { code: code.trim(), petals: shared };
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const initialData = useMemo(() => loadSavedScroll(), []);
+  const initialShared = useMemo(() => loadSharedArtFromUrl(), []);
 
-  const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
-  const [petals, setPetals] = useState<PetalState[]>(initialData.petals);
+  const [isViewingSharedArt, setIsViewingSharedArt] = useState<boolean>(
+    Boolean(initialShared)
+  );
+  const [sharedArtCode, setSharedArtCode] = useState<string>(
+    initialShared?.code || ''
+  );
+  const [gameState, setGameState] = useState<GameState>(
+    initialShared ? 'SPRING_ARRIVED' : 'TITLE_MENU'
+  );
+  const [petals, setPetals] = useState<PetalState[]>(
+    initialShared ? initialShared.petals : initialData.petals
+  );
   const [activePigment, setActivePigment] = useState<PigmentId>(
     initialData.activePigment
   );
@@ -92,8 +124,9 @@ export default function App() {
 
   const solarPhase = useMemo(() => getSolarPhaseInfo(paintedCount), [paintedCount]);
 
-  // Persist scroll progress in localStorage
+  // Persist scroll progress in localStorage (skip when viewing someone else's shared link)
   useEffect(() => {
+    if (isViewingSharedArt) return;
     try {
       const payload: SavedScrollState = {
         coloredByList: petals.map((p) => p.coloredBy),
@@ -103,7 +136,7 @@ export default function App() {
     } catch {
       // Ignore storage quota errors
     }
-  }, [petals, activePigment]);
+  }, [petals, activePigment, isViewingSharedArt]);
 
   // Wait for fonts & backdrop image (max 2.6s fallback so users are never stuck)
   useEffect(() => {
@@ -174,16 +207,23 @@ export default function App() {
     setActiveTrivia(null);
   }, []);
 
-  // Generate clean frameless finished artwork whenever entering SPRING_ARRIVED
+  const shareCode = useMemo(
+    () => (isViewingSharedArt && sharedArtCode ? sharedArtCode : encodePetalsToCode(petals)),
+    [isViewingSharedArt, sharedArtCode, petals]
+  );
+
+  // Generate clean frameless finished artwork whenever entering SPRING_ARRIVED or backdrop loads
   useEffect(() => {
     if (gameState === 'SPRING_ARRIVED' && finishedArtworkGetterRef.current) {
       setFinishedArtworkUrl(finishedArtworkGetterRef.current());
     }
-  }, [gameState, petals]);
+  }, [gameState, petals, backdropReady, fontsReady]);
 
   const prevCompletedBlossomsRef = useRef<boolean[]>(
     Array.from({ length: 9 }, (_, b) =>
-      initialData.petals.slice(b * 9, b * 9 + 9).every((p) => p.coloredBy !== null)
+      (initialShared ? initialShared.petals : initialData.petals)
+        .slice(b * 9, b * 9 + 9)
+        .every((p) => p.coloredBy !== null)
     )
   );
 
@@ -262,11 +302,17 @@ export default function App() {
       window.clearTimeout(triviaTimerRef.current);
       triviaTimerRef.current = null;
     }
+    if (isViewingSharedArt && typeof window !== 'undefined' && window.location.search) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+    setIsViewingSharedArt(false);
+    setSharedArtCode('');
     setActiveTrivia(null);
     setFinishedArtworkUrl('');
+    prevCompletedBlossomsRef.current = Array(9).fill(false);
     setPetals(createInitialPetals());
     setGameState('PLAYING');
-  }, []);
+  }, [isViewingSharedArt]);
 
   const handleBloomBlossom = useCallback(
     (blossomIndex: number) => {
@@ -912,11 +958,17 @@ export default function App() {
       {gameState === 'SPRING_ARRIVED' && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#120D0A]/80 px-4 py-4">
           <div className="flex max-h-[94dvh] w-full max-w-4xl flex-col items-center gap-4 overflow-y-auto sm:gap-5">
+            {isViewingSharedArt && (
+              <p className="text-xs font-medium uppercase tracking-widest text-[#E5C37A]">
+                Shared Winter Solstice Cold-Dispelling Chart
+              </p>
+            )}
+
             {finishedArtworkUrl && (
               <img
                 src={finishedArtworkUrl}
-                alt="Completed Nine-Nine Winter Solstice Plum Blossom Painting"
-                className="max-h-[58dvh] w-full rounded-sm object-contain shadow-2xl sm:max-h-[62dvh]"
+                alt="Completed Winter Solstice Cold-Dispelling Chart Painting"
+                className="max-h-[52dvh] w-full rounded-sm object-contain shadow-2xl sm:max-h-[56dvh]"
               />
             )}
 
@@ -949,8 +1001,15 @@ export default function App() {
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#D4B888]/30 bg-[#1B1410]/85 px-4 py-2.5 text-sm text-[#C8BBA7] transition-colors hover:text-[#F4EFE6] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <RotateCcw className="h-4 w-4" />
-                <span>Paint New Scroll</span>
+                <span>{isViewingSharedArt ? 'Paint Your Own' : 'Paint New Scroll'}</span>
               </button>
+            </div>
+
+            <div className="w-full max-w-xl border-t border-[#D4B888]/15 pt-3">
+              <ShareButtonsBar
+                artworkDataUrl={finishedArtworkUrl}
+                shareCode={shareCode}
+              />
             </div>
           </div>
         </div>
