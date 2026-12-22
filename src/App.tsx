@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
-  Camera,
-  CameraOff,
   Download,
   HelpCircle,
   RotateCcw,
@@ -11,7 +9,6 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { CameraMirrorPip } from './components/CameraMirrorPip';
 import { ScrollCanvas } from './components/ScrollCanvas';
 import {
   createInitialPetals,
@@ -20,7 +17,6 @@ import {
   PIGMENTS,
   WINTER_SOLSTICE_TRIVIA,
 } from './constants/xiaoHanData';
-import { useHandTracker } from './hooks/useHandTracker';
 import { GameState, PetalState, PigmentId, SolsticeTrivia } from './types/xiaoHan';
 import { xiaoHanAudio } from './utils/audioSynth';
 
@@ -67,7 +63,7 @@ export default function App() {
     blossomLabel: string;
     petalNumber: number;
   } | null>(null);
-  const [cameraNotice, setCameraNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [activeTrivia, setActiveTrivia] = useState<SolsticeTrivia | null>(null);
   const [finishedArtworkUrl, setFinishedArtworkUrl] = useState<string>('');
   const [backdropReady, setBackdropReady] = useState(false);
@@ -79,18 +75,6 @@ export default function App() {
   const finishedArtworkGetterRef = useRef<(() => string) | null>(null);
   const completionTimeoutRef = useRef<number | null>(null);
   const triviaTimerRef = useRef<number | null>(null);
-  const triviaOpenedAtRef = useRef<number>(0);
-
-  const {
-    videoRef,
-    frameRef,
-    status: trackerStatus,
-    errorMessage: trackerError,
-    currentGesture,
-    handDetected,
-    startCamera,
-    stopCamera,
-  } = useHandTracker();
 
   const paintedCount = useMemo(
     () => petals.filter((p) => p.coloredBy !== null).length,
@@ -120,12 +104,6 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [petals, activePigment]);
-
-  useEffect(() => {
-    if (trackerError) {
-      setCameraNotice(trackerError);
-    }
-  }, [trackerError]);
 
   // Wait for fonts & backdrop image (max 2.6s fallback so users are never stuck)
   useEffect(() => {
@@ -179,7 +157,6 @@ export default function App() {
   const showBlossomTrivia = useCallback((blossomIndex: number) => {
     const trivia = WINTER_SOLSTICE_TRIVIA[blossomIndex];
     if (!trivia) return;
-    triviaOpenedAtRef.current = performance.now();
     setActiveTrivia(trivia);
     if (triviaTimerRef.current !== null) {
       window.clearTimeout(triviaTimerRef.current);
@@ -195,11 +172,6 @@ export default function App() {
       triviaTimerRef.current = null;
     }
     setActiveTrivia(null);
-  }, []);
-
-  const handleWaveOpenPalm = useCallback(() => {
-    if (performance.now() - triviaOpenedAtRef.current < 650) return;
-    setActiveTrivia((prev) => (prev ? null : prev));
   }, []);
 
   // Generate clean frameless finished artwork whenever entering SPRING_ARRIVED
@@ -268,34 +240,10 @@ export default function App() {
     []
   );
 
-  const handleCyclePigment = useCallback(() => {
-    setActivePigment((prev) => {
-      const idx = PIGMENTS.findIndex((p) => p.id === prev);
-      return PIGMENTS[(idx + 1) % PIGMENTS.length].id;
-    });
-  }, []);
-
   const handleStartWithPointer = useCallback(() => {
     xiaoHanAudio.unlock();
     setGameState('PLAYING');
   }, []);
-
-  const handleStartWithCamera = useCallback(async () => {
-    xiaoHanAudio.unlock();
-    setCameraNotice(null);
-    setGameState('PLAYING');
-    await startCamera();
-  }, [startCamera]);
-
-  const handleToggleCamera = useCallback(async () => {
-    if (trackerStatus === 'active' || trackerStatus === 'loading') {
-      stopCamera();
-      setCameraNotice(null);
-    } else {
-      setCameraNotice(null);
-      await startCamera();
-    }
-  }, [startCamera, stopCamera, trackerStatus]);
 
   const handleToggleMute = useCallback(() => {
     setMuted((prev) => {
@@ -422,7 +370,7 @@ export default function App() {
         link.click();
         document.body.removeChild(link);
       } catch {
-        setCameraNotice('Could not save image automatically. Long-press the finished artwork to save.');
+        setNotice('Could not save image automatically. Long-press the finished artwork to save.');
       }
     }
   }, []);
@@ -441,7 +389,7 @@ export default function App() {
       }
     }
     if (!href) {
-      setCameraNotice('Scroll image is not ready yet. Please try again in a moment.');
+      setNotice('Scroll image is not ready yet. Please try again in a moment.');
       return;
     }
     downloadDataUrl(href, `winter_solstice_plum_scroll_${paintedCount}_petals.png`);
@@ -450,7 +398,7 @@ export default function App() {
   const handleExportFinishedArtworkPng = useCallback(() => {
     const artworkUrl = finishedArtworkGetterRef.current?.() || finishedArtworkUrl;
     if (!artworkUrl) {
-      setCameraNotice('Artwork is still preparing. Please try again in a moment.');
+      setNotice('Artwork is still preparing. Please try again in a moment.');
       return;
     }
     downloadDataUrl(artworkUrl, 'winter_solstice_nine_nine_plum_artwork.png');
@@ -513,12 +461,8 @@ export default function App() {
         gameState={gameState}
         petals={petals}
         activePigment={activePigment}
-        handFrameRef={frameRef}
-        cameraActive={trackerStatus === 'active'}
         onPaintPetal={handlePaintPetal}
         onBloomBlossom={handleBloomBlossom}
-        onCyclePigment={handleCyclePigment}
-        onWaveOpenPalm={handleWaveOpenPalm}
         onHoverChange={setHoveredInfo}
         onBackdropReady={handleBackdropReady}
         canvasExportRef={canvasExportRef}
@@ -665,26 +609,17 @@ export default function App() {
             <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
               <button
                 type="button"
-                onClick={handleStartWithCamera}
-                className="inline-flex min-h-[46px] items-center gap-2.5 rounded-lg bg-[#B92B27] px-6 py-3 text-sm font-semibold text-[#FAF5EC] shadow-lg transition-transform duration-150 hover:bg-[#C83228] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Camera className="h-4 w-4" />
-                <span>Start Hand Tracking</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={handleStartWithPointer}
-                className="inline-flex min-h-[46px] items-center gap-2 rounded-lg border border-[#D4B888]/40 bg-[#231B16]/85 px-6 py-3 text-sm font-medium text-[#F4EFE6] transition-colors duration-150 hover:border-[#D4B888]/80 hover:bg-[#2F241D] whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex min-h-[46px] items-center gap-2 rounded-lg bg-[#B92B27] px-7 py-3 text-sm font-semibold text-[#FAF5EC] shadow-lg transition-transform duration-150 hover:bg-[#C83228] active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>
-                  {paintedCount > 0 ? 'Continue with Mouse' : 'Paint with Mouse / Touch'}
+                  {paintedCount > 0 ? 'Continue Painting' : 'Start Painting'}
                 </span>
               </button>
             </div>
 
             <p className="mt-6 text-xs tracking-wide text-[#C9BDA9]/80">
-              Click / Pinch to paint · Double-click / Peace sign to bloom a flower · Fist to switch color · Wave open hand to blow snow &amp; close lore cards
+              Click or tap a petal to paint · Double-click / double-tap to bloom a flower · Use the bottom bar to switch colors
             </p>
           </div>
         </div>
@@ -732,38 +667,6 @@ export default function App() {
 
             {/* Top-Right: Functional Controls */}
             <div className="pointer-events-auto flex shrink-0 items-center justify-end gap-1.5 sm:gap-2">
-              <button
-                type="button"
-                onClick={handleToggleCamera}
-                aria-label={
-                  trackerStatus === 'loading'
-                    ? 'Starting camera'
-                    : trackerStatus === 'active'
-                      ? 'Stop camera'
-                      : 'Start hand tracking'
-                }
-                title={
-                  trackerStatus === 'active' ? 'Stop Camera' : 'Hand Tracking'
-                }
-                className={`inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer sm:px-3.5 ${
-                  trackerStatus === 'active'
-                    ? 'border-[#C83228]/70 bg-[#B92B27]/90 text-[#FAF5EC]'
-                    : 'border-[#D4B888]/25 bg-[#1B1410]/84 text-[#E8DFD1] hover:border-[#D4B888]/60'
-                }`}
-              >
-                {trackerStatus === 'active' ? (
-                  <Camera className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                ) : (
-                  <CameraOff className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
-                )}
-                <span className="hidden sm:inline">
-                  {trackerStatus === 'loading'
-                    ? 'Starting…'
-                    : trackerStatus === 'active'
-                      ? 'Stop Camera'
-                      : 'Hand Tracking'}
-                </span>
-              </button>
 
               <button
                 type="button"
@@ -847,18 +750,18 @@ export default function App() {
                 {activeTrivia.fact}
               </p>
               <p className="mt-2.5 text-[11px] text-[#C8BBA7]/75">
-                Click card or wave open hand to close
+                Click or tap card to close
               </p>
             </div>
           )}
 
-          {/* Camera Fallback Notice Toast */}
-          {cameraNotice && (
+          {/* Export Fallback Notice Toast */}
+          {notice && (
             <div className="pointer-events-auto mx-auto flex items-center gap-3 rounded-lg border border-[#D4B888]/30 bg-[#1B1410]/92 px-4 py-2 text-xs text-[#E8DFD1] shadow-lg">
-              <span>{cameraNotice}</span>
+              <span>{notice}</span>
               <button
                 type="button"
-                onClick={() => setCameraNotice(null)}
+                onClick={() => setNotice(null)}
                 className="text-[#E5C37A] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Dismiss
@@ -866,18 +769,8 @@ export default function App() {
             </div>
           )}
 
-          {/* Bottom Perimeter Bar: Camera PIP + Inkstone Pigments */}
-          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
-            <div className="flex items-end">
-              <CameraMirrorPip
-                videoRef={videoRef}
-                frameRef={frameRef}
-                status={trackerStatus}
-                currentGesture={currentGesture}
-                handDetected={handDetected}
-              />
-            </div>
-
+          {/* Bottom Perimeter Bar: Inkstone Pigments */}
+          <div className="flex items-end justify-center sm:justify-end">
             {/* 5-Pigment Inkstone Bar (horizontally scrollable on narrow phones) */}
             <div className="pointer-events-auto no-scrollbar mx-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-[#D4B888]/25 bg-[#1B1410]/86 p-1.5 shadow-lg sm:mx-0 sm:gap-1.5">
               {PIGMENTS.map((pig, idx) => {
@@ -940,12 +833,12 @@ export default function App() {
         </div>
       )}
 
-      {/* PAUSED / GESTURE GUIDE MODAL */}
+      {/* PAUSED / HOW TO PAINT GUIDE MODAL */}
       {gameState === 'PAUSED' && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#120D0A]/75 px-4 py-4">
           <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-[#D4B888]/30 bg-[#1E1612] p-5 shadow-2xl sm:p-7">
             <h2 className="font-serif-sc text-2xl font-semibold text-[#F6F0E4]">
-              Gestures & Solstice Tradition
+              How to Paint & Solstice Tradition
             </h2>
             <p className="mt-2 text-xs leading-relaxed text-[#C8BBA7]">
               Starting on the Winter Solstice, the Nine-Nine Plum Diagram invites you to paint 81 petals in fresh floral colors until spring returns. Complete any 9-petal flower to unlock a solstice story.
@@ -957,7 +850,7 @@ export default function App() {
                   Paint a Petal
                 </span>
                 <span className="text-right text-xs text-[#E8DFD1]/85">
-                  Click, pinch thumb &amp; index, or hold fingertip steady for 0.5s
+                  Click or tap any petal, or drag across petals to paint
                 </span>
               </div>
               <div className="flex items-baseline justify-between gap-4">
@@ -965,7 +858,7 @@ export default function App() {
                   Bloom Full Flower
                 </span>
                 <span className="text-right text-xs text-[#E8DFD1]/85">
-                  Double-click any flower or show a peace sign (V) over it
+                  Double-click or double-tap any flower, or press B
                 </span>
               </div>
               <div className="flex items-baseline justify-between gap-4">
@@ -973,15 +866,7 @@ export default function App() {
                   Switch Color
                 </span>
                 <span className="text-right text-xs text-[#E8DFD1]/85">
-                  Pick from the bottom bar or close your fist to cycle through Red, Pink, Yellow, Purple, and White
-                </span>
-              </div>
-              <div className="flex items-baseline justify-between gap-4">
-                <span className="font-semibold text-[#E5C37A] whitespace-nowrap">
-                  Blow Snow &amp; Sway
-                </span>
-                <span className="text-right text-xs text-[#E8DFD1]/85">
-                  Wave an open hand to blow away falling snowflakes and gently sway the branches
+                  Pick from the bottom bar or press keys 1–5 for Red, Pink, Yellow, Purple, and White
                 </span>
               </div>
               <div className="flex items-baseline justify-between gap-4">
@@ -989,7 +874,7 @@ export default function App() {
                   Close Lore Card
                 </span>
                 <span className="text-right text-xs text-[#E8DFD1]/85">
-                  Click anywhere on the pop-up card (or its × button), or wave an open hand
+                  Click or tap anywhere on the pop-up card (or its × button / Esc)
                 </span>
               </div>
             </div>

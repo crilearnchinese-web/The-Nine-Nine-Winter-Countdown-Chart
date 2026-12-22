@@ -2,10 +2,6 @@ export type GameState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'SPRING_ARRIVED';
 
 export type PigmentId = 'red' | 'pink' | 'yellow' | 'purple' | 'white';
 
-export type GestureKind = 'NONE' | 'POINT' | 'PINCH' | 'VICTORY' | 'OPEN_PALM' | 'FIST';
-
-export type InputSource = 'CAMERA' | 'POINTER';
-
 export interface Pigment {
   id: PigmentId;
   name: string;

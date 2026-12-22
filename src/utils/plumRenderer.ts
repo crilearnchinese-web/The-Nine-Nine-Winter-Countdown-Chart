@@ -7,7 +7,6 @@ import {
   SCROLL_BACKDROP_SRC,
 } from '../constants/xiaoHanData';
 import {
-  GestureKind,
   Particle,
   PetalState,
   PigmentId,
@@ -45,8 +44,7 @@ export interface RenderFrameParams {
   hoveredPetalId: number | null;
   suggestedPetalId: number | null;
   cursor: { x: number; y: number; active: boolean };
-  gesture: GestureKind;
-  pinchHoldProgress: number; // 0..1 dwell/pinch visual cue
+  pressing: boolean;
   activePigment: PigmentId;
   particles: Particle[];
   trail: TrailPoint[];
@@ -965,14 +963,14 @@ function drawSilkInstructions(
     ctx.font = `500 ${lineSize}px "DM Sans", system-ui, sans-serif`;
     ctx.fillStyle = 'rgba(28, 38, 40, 0.90)';
     ctx.fillText(
-      'Tap: paint petal · Double-tap: full flower · Bar: color',
+      'Tap: paint petal · Double-tap: full flower',
       centerX,
       bandTop + bandH * 0.34,
       maxTextW
     );
     ctx.fillStyle = 'rgba(148, 38, 36, 0.88)';
     ctx.fillText(
-      'Peace sign: bloom · Fist: color · Wave: blow snow & close card',
+      'Bottom bar: switch color · Tap card to close',
       centerX,
       bandTop + bandH * 0.66,
       maxTextW
@@ -998,11 +996,10 @@ function drawSilkInstructions(
   const detailSize = Math.max(8.5, Math.min(10.5, Math.round(panelW * 0.068)));
 
   const items = [
-    { label: 'Paint Petal', lines: ['Click / Pinch', 'or hold fingertip'] },
-    { label: 'Full Flower', lines: ['Double-click flower', 'or peace sign (V)'] },
-    { label: 'Switch Color', lines: ['Bottom bar', 'or close fist'] },
-    { label: 'Blow Snow', lines: ['Wave open hand', 'to clear & sway'] },
-    { label: 'Close Lore Card', lines: ['Click card / ×', 'or wave open hand'] },
+    { label: 'Paint Petal', lines: ['Click or tap', 'a single petal'] },
+    { label: 'Full Flower', lines: ['Double-click / tap', 'any flower'] },
+    { label: 'Switch Color', lines: ['Bottom bar', 'or keys 1–5'] },
+    { label: 'Close Lore Card', lines: ['Click card or ×', '(or press Esc)'] },
   ];
 
   // Subtle translucent silk wash behind text for crystal-clear legibility on brocade pattern
@@ -1093,8 +1090,7 @@ function drawParticles(ctx: CanvasRenderingContext2D, particles: Particle[]) {
 function drawCursorAndTrail(
   ctx: CanvasRenderingContext2D,
   cursor: { x: number; y: number; active: boolean },
-  gesture: GestureKind,
-  pinchHoldProgress: number,
+  pressing: boolean,
   activePigment: PigmentId,
   trail: TrailPoint[]
 ) {
@@ -1121,98 +1117,27 @@ function drawCursorAndTrail(
   if (!cursor.active) return;
 
   const pig = PIGMENT_MAP[activePigment];
+  const ringRadius = pressing ? 16 : 20;
+
   ctx.save();
   ctx.translate(cursor.x, cursor.y);
 
-  if (gesture === 'OPEN_PALM') {
-    // Wind-sweep ring
-    ctx.beginPath();
-    ctx.arc(0, 0, 26, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(218, 232, 238, 0.85)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([5, 4]);
-    ctx.stroke();
+  // Outer brush halo
+  ctx.beginPath();
+  ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
+  ctx.strokeStyle = pressing ? pig.hex : 'rgba(42, 34, 30, 0.52)';
+  ctx.lineWidth = pressing ? 2.5 : 1.5;
+  ctx.stroke();
 
-    ctx.beginPath();
-    ctx.arc(0, 0, 6, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-    ctx.fill();
-  } else if (gesture === 'FIST') {
-    ctx.beginPath();
-    ctx.arc(0, 0, 15, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(35, 30, 27, 0.85)';
-    ctx.fill();
-    ctx.strokeStyle = '#E5C37A';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  } else if (gesture === 'VICTORY') {
-    const ringRadius = 24;
-    ctx.beginPath();
-    ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
-    ctx.strokeStyle = pig.hex;
-    ctx.lineWidth = 2.4;
-    ctx.setLineDash([4, 3]);
-    ctx.stroke();
-    ctx.setLineDash([]);
+  // Center brush nib ink dot
+  ctx.beginPath();
+  ctx.arc(0, 0, pressing ? 7.5 : 5, 0, Math.PI * 2);
+  ctx.fillStyle = pig.hex;
+  ctx.fill();
+  ctx.strokeStyle = '#FFF9F0';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
 
-    if (pinchHoldProgress > 0.02) {
-      ctx.beginPath();
-      ctx.arc(
-        0,
-        0,
-        ringRadius + 5,
-        -Math.PI / 2,
-        -Math.PI / 2 + Math.PI * 2 * Math.min(1, pinchHoldProgress)
-      );
-      ctx.strokeStyle = pig.hex;
-      ctx.lineWidth = 3.2;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-    }
-
-    ctx.beginPath();
-    ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
-    ctx.fillStyle = pig.hex;
-    ctx.fill();
-    ctx.strokeStyle = '#FFF9F0';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-  } else {
-    const isPinching = gesture === 'PINCH';
-    const ringRadius = isPinching ? 16 : 20;
-
-    // Outer brush halo
-    ctx.beginPath();
-    ctx.arc(0, 0, ringRadius, 0, Math.PI * 2);
-    ctx.strokeStyle = isPinching ? pig.hex : 'rgba(42, 34, 30, 0.52)';
-    ctx.lineWidth = isPinching ? 2.5 : 1.5;
-    ctx.stroke();
-
-    // Dwell / pinch progress arc
-    if (pinchHoldProgress > 0.02) {
-      ctx.beginPath();
-      ctx.arc(
-        0,
-        0,
-        ringRadius + 5,
-        -Math.PI / 2,
-        -Math.PI / 2 + Math.PI * 2 * Math.min(1, pinchHoldProgress)
-      );
-      ctx.strokeStyle = pig.hex;
-      ctx.lineWidth = 3;
-      ctx.lineCap = 'round';
-      ctx.stroke();
-    }
-
-    // Center brush nib ink dot
-    ctx.beginPath();
-    ctx.arc(0, 0, isPinching ? 7.5 : 5, 0, Math.PI * 2);
-    ctx.fillStyle = pig.hex;
-    ctx.fill();
-    ctx.strokeStyle = '#FFF9F0';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-  }
   ctx.restore();
 }
 
@@ -1227,8 +1152,7 @@ export function renderPlumScrollScene(params: RenderFrameParams): ScrollGeometry
     hoveredPetalId,
     suggestedPetalId,
     cursor,
-    gesture,
-    pinchHoldProgress,
+    pressing,
     activePigment,
     particles,
     trail,
@@ -1258,7 +1182,7 @@ export function renderPlumScrollScene(params: RenderFrameParams): ScrollGeometry
   }
 
   drawParticles(ctx, particles);
-  drawCursorAndTrail(ctx, cursor, gesture, pinchHoldProgress, activePigment, trail);
+  drawCursorAndTrail(ctx, cursor, pressing, activePigment, trail);
 
   return geom;
 }

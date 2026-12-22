@@ -5,10 +5,8 @@ import {
   PIGMENTS,
   SCROLL_BACKDROP_SRC,
 } from '../constants/xiaoHanData';
-import { HandTrackingFrame } from '../hooks/useHandTracker';
 import {
   GameState,
-  GestureKind,
   Particle,
   PetalState,
   PigmentId,
@@ -27,16 +25,12 @@ interface ScrollCanvasProps {
   gameState: GameState;
   petals: PetalState[];
   activePigment: PigmentId;
-  handFrameRef: React.RefObject<HandTrackingFrame>;
-  cameraActive: boolean;
   onPaintPetal: (
     petalId: number,
     pigment: PigmentId,
     spreadOrigin: { x: number; y: number }
   ) => void;
   onBloomBlossom: (blossomIndex: number) => void;
-  onCyclePigment: () => void;
-  onWaveOpenPalm: () => void;
   onHoverChange: (info: { blossomLabel: string; petalNumber: number } | null) => void;
   onBackdropReady?: () => void;
   canvasExportRef: React.MutableRefObject<HTMLCanvasElement | null>;
@@ -47,12 +41,8 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
   gameState,
   petals,
   activePigment,
-  handFrameRef,
-  cameraActive,
   onPaintPetal,
   onBloomBlossom,
-  onCyclePigment,
-  onWaveOpenPalm,
   onHoverChange,
   onBackdropReady,
   canvasExportRef,
@@ -65,11 +55,8 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
   const gameStateRef = useRef(gameState);
   const petalsRef = useRef(petals);
   const activePigmentRef = useRef(activePigment);
-  const cameraActiveRef = useRef(cameraActive);
   const onPaintPetalRef = useRef(onPaintPetal);
   const onBloomBlossomRef = useRef(onBloomBlossom);
-  const onCyclePigmentRef = useRef(onCyclePigment);
-  const onWaveOpenPalmRef = useRef(onWaveOpenPalm);
   const onHoverChangeRef = useRef(onHoverChange);
 
   useEffect(() => {
@@ -107,24 +94,12 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
   }, [activePigment]);
 
   useEffect(() => {
-    cameraActiveRef.current = cameraActive;
-  }, [cameraActive]);
-
-  useEffect(() => {
     onPaintPetalRef.current = onPaintPetal;
   }, [onPaintPetal]);
 
   useEffect(() => {
     onBloomBlossomRef.current = onBloomBlossom;
   }, [onBloomBlossom]);
-
-  useEffect(() => {
-    onCyclePigmentRef.current = onCyclePigment;
-  }, [onCyclePigment]);
-
-  useEffect(() => {
-    onWaveOpenPalmRef.current = onWaveOpenPalm;
-  }, [onWaveOpenPalm]);
 
   useEffect(() => {
     onHoverChangeRef.current = onHoverChange;
@@ -142,18 +117,6 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
   const backdropImgRef = useRef<HTMLImageElement | null>(null);
   const windImpulseRef = useRef<number>(0);
 
-  const dwellStateRef = useRef<{
-    petalId: number | null;
-    elapsed: number;
-  }>({ petalId: null, elapsed: 0 });
-
-  const victoryDwellRef = useRef<{
-    blossomIndex: number | null;
-    elapsed: number;
-  }>({ blossomIndex: null, elapsed: 0 });
-
-  const lastFistSwitchRef = useRef<number>(0);
-  const lastWindSoundRef = useRef<number>(0);
   const lastPaintedBurstRef = useRef<{ id: number; time: number }>({ id: -1, time: 0 });
   const lastHoverReportedRef = useRef<number | null>(null);
   const lastTapRef = useRef<{ time: number; x: number; y: number }>({ time: 0, x: 0, y: 0 });
@@ -314,60 +277,12 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
         }
       }
 
-      // Compute active cursor & gesture (Camera takes priority when hand detected)
-      const hand = handFrameRef.current;
-      const usingHand = cameraActiveRef.current && hand && hand.detected;
+      const cursorX = pointerRef.current.x;
+      const cursorY = pointerRef.current.y;
+      const cursorActive = pointerRef.current.active;
+      const pressing = pointerRef.current.down;
 
-      let cursorX = pointerRef.current.x;
-      let cursorY = pointerRef.current.y;
-      let cursorActive = pointerRef.current.active;
-      let activeGesture: GestureKind = pointerRef.current.down ? 'PINCH' : 'POINT';
-
-      if (usingHand) {
-        cursorX = hand.nx * width;
-        cursorY = hand.ny * height;
-        cursorActive = true;
-        activeGesture = hand.gesture;
-
-        // Fist switches pigment with 1s cooldown
-        if (
-          gameStateRef.current === 'PLAYING' &&
-          hand.gesture === 'FIST' &&
-          ts - lastFistSwitchRef.current > 1050
-        ) {
-          lastFistSwitchRef.current = ts;
-          xiaoHanAudio.unlock();
-          xiaoHanAudio.playPigmentSwitch();
-          onCyclePigmentRef.current();
-        }
-
-        // Open palm wave blows away falling snow, sways branch, and dismisses lore card
-        if (hand.gesture === 'OPEN_PALM' && hand.palmVelocity > 0.008) {
-          windImpulseRef.current = Math.min(1, windImpulseRef.current + dt * 3.8);
-          if (ts - lastWindSoundRef.current > 1100) {
-            lastWindSoundRef.current = ts;
-            xiaoHanAudio.unlock();
-            xiaoHanAudio.playWindSweep();
-          }
-          if (gameStateRef.current === 'PLAYING' && hand.palmVelocity > 0.012) {
-            onWaveOpenPalmRef.current();
-          }
-          // Push nearby particles away gently
-          for (let i = 0; i < particlesRef.current.length; i++) {
-            const pt = particlesRef.current[i];
-            const dx = pt.x - cursorX;
-            const dy = pt.y - cursorY;
-            const d = Math.hypot(dx, dy);
-            if (d < 220 && d > 1) {
-              const push = ((220 - d) / 220) * 260 * dt;
-              pt.vx += (dx / d) * push;
-              pt.vy += (dy / d) * push - 20 * dt;
-            }
-          }
-        }
-      }
-
-      // Decay wind impulse smoothly
+      // Decay gentle breeze sway smoothly
       windImpulseRef.current = Math.max(0, windImpulseRef.current - dt * 0.9);
 
       // Trail points update
@@ -384,7 +299,7 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
             x: cursorX,
             y: cursorY,
             age: 0,
-            pinching: activeGesture === 'PINCH',
+            pinching: pressing,
             color: PIGMENT_MAP[activePigmentRef.current].hex,
           });
         }
@@ -468,26 +383,8 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
         }
       }
 
-      // Hit-test hovered petal / blossom during PLAYING
+      // Hit-test hovered petal during PLAYING
       let hoveredPetalId: number | null = null;
-      let pinchHoldProgress = 0;
-
-      const findClosestBlossomAtPoint = (px: number, py: number, tSec: number): number | null => {
-        let bestIdx: number | null = null;
-        let bestDistSq = Infinity;
-        for (let b = 0; b < BLOSSOM_BLUEPRINTS.length; b++) {
-          const c = getBlossomCenter(b, geom.paperRect, tSec, windImpulseRef.current);
-          const dx = px - c.x;
-          const dy = py - c.y;
-          const r = c.radius * 1.15;
-          const dSq = dx * dx + dy * dy;
-          if (dSq <= r * r && dSq < bestDistSq) {
-            bestDistSq = dSq;
-            bestIdx = b;
-          }
-        }
-        return bestIdx;
-      };
 
       if (gameStateRef.current === 'PLAYING' && cursorActive) {
         const hit = findPetalAtPoint(
@@ -501,62 +398,8 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
 
         if (hit) {
           hoveredPetalId = hit.petal.id;
-        }
-
-        // Peace sign (VICTORY) blooms the entire hovered blossom after brief hold
-        if (usingHand && activeGesture === 'VICTORY') {
-          dwellStateRef.current = { petalId: null, elapsed: 0 };
-          const bIdx = hit
-            ? hit.petal.blossomIndex
-            : findClosestBlossomAtPoint(cursorX, cursorY, timeSec);
-          if (bIdx !== null) {
-            const blossomPetals = currentPetals.slice(bIdx * 9, bIdx * 9 + 9);
-            const hasUnpainted = blossomPetals.some((p) => p.coloredBy === null);
-            if (hasUnpainted) {
-              if (victoryDwellRef.current.blossomIndex === bIdx) {
-                victoryDwellRef.current.elapsed += dt;
-              } else {
-                victoryDwellRef.current = { blossomIndex: bIdx, elapsed: 0 };
-              }
-              pinchHoldProgress = Math.min(1, victoryDwellRef.current.elapsed / 0.36);
-              if (victoryDwellRef.current.elapsed >= 0.36) {
-                victoryDwellRef.current = { blossomIndex: null, elapsed: 0 };
-                const c = getBlossomCenter(bIdx, geom.paperRect, timeSec, windImpulseRef.current);
-                spawnInkSplash(c.x, c.y, activePigmentRef.current);
-                xiaoHanAudio.unlock();
-                xiaoHanAudio.playBlossomCompleteChord();
-                onBloomBlossomRef.current(bIdx);
-              }
-            } else {
-              victoryDwellRef.current = { blossomIndex: null, elapsed: 0 };
-            }
-          } else {
-            victoryDwellRef.current = { blossomIndex: null, elapsed: 0 };
-          }
-        } else {
-          victoryDwellRef.current = { blossomIndex: null, elapsed: 0 };
-
-          if (hit) {
-            if (activeGesture === 'PINCH') {
-              dwellStateRef.current = { petalId: null, elapsed: 0 };
-              triggerPaint(hit.petal, hit.cx, hit.cy, hit.localOffset);
-            } else if (usingHand && activeGesture === 'POINT' && hit.petal.coloredBy === null) {
-              // Effortless hand-pointing dwell-to-paint (0.52s)
-              if (dwellStateRef.current.petalId === hit.petal.id) {
-                dwellStateRef.current.elapsed += dt;
-              } else {
-                dwellStateRef.current = { petalId: hit.petal.id, elapsed: 0 };
-              }
-              pinchHoldProgress = Math.min(1, dwellStateRef.current.elapsed / 0.52);
-              if (dwellStateRef.current.elapsed >= 0.52) {
-                dwellStateRef.current = { petalId: null, elapsed: 0 };
-                triggerPaint(hit.petal, hit.cx, hit.cy, hit.localOffset);
-              }
-            } else {
-              dwellStateRef.current = { petalId: null, elapsed: 0 };
-            }
-          } else {
-            dwellStateRef.current = { petalId: null, elapsed: 0 };
+          if (pressing) {
+            triggerPaint(hit.petal, hit.cx, hit.cy, hit.localOffset);
           }
         }
       }
@@ -589,8 +432,7 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
           y: cursorY,
           active: cursorActive && gameStateRef.current === 'PLAYING',
         },
-        gesture: activeGesture,
-        pinchHoldProgress,
+        pressing,
         activePigment: activePigmentRef.current,
         particles: particlesRef.current,
         trail: trailRef.current,
@@ -607,7 +449,7 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
       cancelAnimationFrame(animId);
       ro.disconnect();
     };
-  }, [canvasExportRef, handFrameRef]);
+  }, [canvasExportRef]);
 
   const updatePointerCoords = (clientX: number, clientY: number) => {
     const rect = canvasRef.current?.getBoundingClientRect();
