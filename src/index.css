@@ -46,6 +46,12 @@
   padding-right: max(0.75rem, env(safe-area-inset-right));
 }
 
+@media (max-width: 639px) {
+  .safe-area-hud {
+    padding-bottom: max(2.5rem, calc(env(safe-area-inset-bottom) + 0.75rem));
+  }
+}
+
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;

@@ -84,7 +84,7 @@ export function getScrollGeometry(width: number, height: number): ScrollGeometry
   if (isPortrait) {
     const sideMargin = Math.max(10, width * 0.032);
     const topReserve = Math.max(82, Math.min(116, height * 0.115));
-    const bottomReserve = Math.max(92, Math.min(126, height * 0.128));
+    const bottomReserve = Math.max(114, Math.min(144, height * 0.145));
 
     const availW = Math.max(220, width - sideMargin * 2);
     const availH = Math.max(300, height - topReserve - bottomReserve);
