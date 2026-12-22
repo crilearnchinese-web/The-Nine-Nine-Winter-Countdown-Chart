@@ -20,13 +20,56 @@ const HAND_CONNECTIONS: [number, number][] = [
 ];
 
 const GESTURE_LABELS: Record<GestureKind, string> = {
-  NONE: 'Show your hand in frame',
+  NONE: 'Show your hand',
   POINT: 'Pointing · Hold on petal',
-  PINCH: 'Pinching · Painting petal',
-  VICTORY: 'Peace Sign · Bloom flower',
-  OPEN_PALM: 'Open Palm · Blow snow / close',
-  FIST: 'Fist · Switching color',
+  PINCH: 'Pinching · Painting',
+  VICTORY: 'Peace · Bloom flower',
+  OPEN_PALM: 'Wave · Blow / close',
+  FIST: 'Fist · Switch color',
 };
+
+/**
+ * Maps normalized 0..1 MediaPipe landmarks to canvas coordinates matching CSS object-cover
+ * so the skeleton aligns accurately on both portrait (3:4 / 9:16) and landscape cameras.
+ */
+function mapLandmarkToCoverCanvas(
+  lmX: number,
+  lmY: number,
+  videoW: number,
+  videoH: number,
+  boxW: number,
+  boxH: number
+): { x: number; y: number } {
+  const mirroredX = 1 - lmX;
+  if (videoW <= 0 || videoH <= 0) {
+    return { x: mirroredX * boxW, y: lmY * boxH };
+  }
+
+  const videoAspect = videoW / videoH;
+  const boxAspect = boxW / boxH;
+
+  let drawW = boxW;
+  let drawH = boxH;
+  let offsetX = 0;
+  let offsetY = 0;
+
+  if (videoAspect > boxAspect) {
+    // Video is wider than container: cropped left & right
+    drawH = boxH;
+    drawW = boxH * videoAspect;
+    offsetX = (boxW - drawW) * 0.5;
+  } else {
+    // Video is taller than container: cropped top & bottom
+    drawW = boxW;
+    drawH = boxW / videoAspect;
+    offsetY = (boxH - drawH) * 0.5;
+  }
+
+  return {
+    x: offsetX + mirroredX * drawW,
+    y: offsetY + lmY * drawH,
+  };
+}
 
 export const CameraMirrorPip: React.FC<CameraMirrorPipProps> = ({
   videoRef,
@@ -42,14 +85,28 @@ export const CameraMirrorPip: React.FC<CameraMirrorPipProps> = ({
     const drawSkeleton = () => {
       const canvas = overlayCanvasRef.current;
       if (canvas) {
+        const rect = canvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const targetW = Math.max(1, Math.floor(rect.width * dpr));
+        const targetH = Math.max(1, Math.floor(rect.height * dpr));
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          const boxW = rect.width;
+          const boxH = rect.height;
+          ctx.clearRect(0, 0, boxW, boxH);
+
           const frame = frameRef.current;
           if (frame && frame.detected && frame.landmarks) {
             const lm = frame.landmarks;
-            const w = canvas.width;
-            const h = canvas.height;
+            const video = videoRef.current;
+            const vw = video?.videoWidth || 0;
+            const vh = video?.videoHeight || 0;
 
             ctx.save();
             ctx.strokeStyle =
@@ -57,19 +114,19 @@ export const CameraMirrorPip: React.FC<CameraMirrorPipProps> = ({
             ctx.lineWidth = 1.6;
 
             for (const [a, b] of HAND_CONNECTIONS) {
-              const pa = lm[a];
-              const pb = lm[b];
+              const pa = mapLandmarkToCoverCanvas(lm[a].x, lm[a].y, vw, vh, boxW, boxH);
+              const pb = mapLandmarkToCoverCanvas(lm[b].x, lm[b].y, vw, vh, boxW, boxH);
               ctx.beginPath();
-              ctx.moveTo((1 - pa.x) * w, pa.y * h);
-              ctx.lineTo((1 - pb.x) * w, pb.y * h);
+              ctx.moveTo(pa.x, pa.y);
+              ctx.lineTo(pb.x, pb.y);
               ctx.stroke();
             }
 
             for (let i = 0; i < lm.length; i++) {
-              const pt = lm[i];
+              const pt = mapLandmarkToCoverCanvas(lm[i].x, lm[i].y, vw, vh, boxW, boxH);
               const isTip = i === 4 || i === 8;
               ctx.beginPath();
-              ctx.arc((1 - pt.x) * w, pt.y * h, isTip ? 3.5 : 2, 0, Math.PI * 2);
+              ctx.arc(pt.x, pt.y, isTip ? 3.5 : 2, 0, Math.PI * 2);
               ctx.fillStyle =
                 i === 8
                   ? '#C83228'
@@ -89,7 +146,7 @@ export const CameraMirrorPip: React.FC<CameraMirrorPipProps> = ({
       raf = requestAnimationFrame(drawSkeleton);
     }
     return () => cancelAnimationFrame(raf);
-  }, [frameRef, status]);
+  }, [frameRef, status, videoRef]);
 
   const isVisible = status === 'loading' || status === 'active';
 
@@ -99,8 +156,8 @@ export const CameraMirrorPip: React.FC<CameraMirrorPipProps> = ({
         isVisible ? 'opacity-100' : 'opacity-0 pointer-events-none fixed -left-[9999px]'
       }`}
     >
-      <div className="w-[128px] overflow-hidden rounded-lg border border-[#D4B888]/30 bg-[#1B1410]/90 shadow-xl sm:w-[208px]">
-        <div className="relative h-[86px] w-full bg-[#120D0A] sm:h-[132px]">
+      <div className="w-[96px] overflow-hidden rounded-lg border border-[#D4B888]/30 bg-[#1B1410]/90 shadow-xl sm:w-[208px]">
+        <div className="relative h-[116px] w-full bg-[#120D0A] sm:h-[132px]">
           <video
             ref={videoRef}
             autoPlay
@@ -110,13 +167,11 @@ export const CameraMirrorPip: React.FC<CameraMirrorPipProps> = ({
           />
           <canvas
             ref={overlayCanvasRef}
-            width={208}
-            height={132}
             className="absolute inset-0 h-full w-full"
           />
           {status === 'loading' && (
             <div className="absolute inset-0 flex items-center justify-center bg-[#120D0A]/80 px-2 text-center text-[10px] text-[#E8DFD1] sm:px-3 sm:text-xs">
-              Starting hand tracking…
+              Starting camera…
             </div>
           )}
         </div>
