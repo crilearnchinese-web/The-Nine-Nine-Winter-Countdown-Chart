@@ -38,6 +38,7 @@ interface ScrollCanvasProps {
   onCyclePigment: () => void;
   onWaveOpenPalm: () => void;
   onHoverChange: (info: { blossomLabel: string; petalNumber: number } | null) => void;
+  onBackdropReady?: () => void;
   canvasExportRef: React.MutableRefObject<HTMLCanvasElement | null>;
   finishedArtworkGetterRef: React.MutableRefObject<(() => string) | null>;
 }
@@ -53,6 +54,7 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
   onCyclePigment,
   onWaveOpenPalm,
   onHoverChange,
+  onBackdropReady,
   canvasExportRef,
   finishedArtworkGetterRef,
 }) => {
@@ -154,6 +156,13 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
   const lastWindSoundRef = useRef<number>(0);
   const lastPaintedBurstRef = useRef<{ id: number; time: number }>({ id: -1, time: 0 });
   const lastHoverReportedRef = useRef<number | null>(null);
+  const lastTapRef = useRef<{ time: number; x: number; y: number }>({ time: 0, x: 0, y: 0 });
+  const lastBloomTriggerRef = useRef<number>(0);
+  const onBackdropReadyRef = useRef(onBackdropReady);
+
+  useEffect(() => {
+    onBackdropReadyRef.current = onBackdropReady;
+  }, [onBackdropReady]);
 
   // Register frameless finished artwork generator
   useEffect(() => {
@@ -164,11 +173,26 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
     };
   }, [finishedArtworkGetterRef]);
 
-  // Load generated Xuan scroll backdrop image
+  // Load generated Xuan scroll backdrop image (notify parent on load or error)
   useEffect(() => {
+    let notified = false;
+    const notify = () => {
+      if (notified) return;
+      notified = true;
+      onBackdropReadyRef.current?.();
+    };
     const img = new Image();
+    img.onload = notify;
+    img.onerror = notify;
     img.src = SCROLL_BACKDROP_SRC;
     backdropImgRef.current = img;
+    if (img.complete) {
+      notify();
+    }
+    return () => {
+      img.onload = null;
+      img.onerror = null;
+    };
   }, []);
 
   useEffect(() => {
@@ -593,18 +617,20 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
     pointerRef.current.active = true;
   };
 
-  const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (gameStateRef.current !== 'PLAYING') return;
-    const rect = canvasRef.current?.getBoundingClientRect();
-    if (!rect || !containerRef.current) return;
-    const px = e.clientX - rect.left;
-    const py = e.clientY - rect.top;
-    const geom = getScrollGeometry(containerRef.current.clientWidth, containerRef.current.clientHeight);
+  const bloomBlossomAtPoint = (px: number, py: number) => {
+    if (gameStateRef.current !== 'PLAYING' || !containerRef.current) return;
+    const now = performance.now();
+    if (now - lastBloomTriggerRef.current < 450) return;
+
+    const geom = getScrollGeometry(
+      containerRef.current.clientWidth,
+      containerRef.current.clientHeight
+    );
 
     let bestIdx: number | null = null;
     let bestDistSq = Infinity;
     for (let b = 0; b < BLOSSOM_BLUEPRINTS.length; b++) {
-      const c = getBlossomCenter(b, geom.paperRect, performance.now() / 1000, windImpulseRef.current);
+      const c = getBlossomCenter(b, geom.paperRect, now / 1000, windImpulseRef.current);
       const dx = px - c.x;
       const dy = py - c.y;
       const r = c.radius * 1.18;
@@ -616,9 +642,10 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
     }
 
     if (bestIdx !== null) {
+      lastBloomTriggerRef.current = now;
       xiaoHanAudio.unlock();
       xiaoHanAudio.playBlossomCompleteChord();
-      const c = getBlossomCenter(bestIdx, geom.paperRect, performance.now() / 1000, windImpulseRef.current);
+      const c = getBlossomCenter(bestIdx, geom.paperRect, now / 1000, windImpulseRef.current);
       const pig = PIGMENT_MAP[activePigmentRef.current] || PIGMENTS[0];
       for (let i = 0; i < 16; i++) {
         const a = Math.random() * Math.PI * 2;
@@ -642,6 +669,21 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
     }
   };
 
+  useEffect(() => {
+    const handleWindowBlur = () => {
+      pointerRef.current.down = false;
+      pointerRef.current.active = false;
+    };
+    window.addEventListener('blur', handleWindowBlur);
+    return () => window.removeEventListener('blur', handleWindowBlur);
+  }, []);
+
+  const handleDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const rect = canvasRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    bloomBlossomAtPoint(e.clientX - rect.left, e.clientY - rect.top);
+  };
+
   return (
     <div ref={containerRef} className="relative h-full w-full overflow-hidden">
       <canvas
@@ -653,9 +695,33 @@ export const ScrollCanvas: React.FC<ScrollCanvasProps> = ({
           xiaoHanAudio.unlock();
           updatePointerCoords(e.clientX, e.clientY);
           pointerRef.current.down = true;
+
+          // Manual double-tap support for touch screens where dblclick may not fire
+          if (e.pointerType === 'touch' || e.pointerType === 'pen') {
+            const now = performance.now();
+            const dt = now - lastTapRef.current.time;
+            const dist = Math.hypot(
+              pointerRef.current.x - lastTapRef.current.x,
+              pointerRef.current.y - lastTapRef.current.y
+            );
+            if (dt > 40 && dt <= 320 && dist <= 40) {
+              lastTapRef.current = { time: 0, x: 0, y: 0 };
+              bloomBlossomAtPoint(pointerRef.current.x, pointerRef.current.y);
+            } else {
+              lastTapRef.current = {
+                time: now,
+                x: pointerRef.current.x,
+                y: pointerRef.current.y,
+              };
+            }
+          }
         }}
         onPointerUp={() => {
           pointerRef.current.down = false;
+        }}
+        onPointerCancel={() => {
+          pointerRef.current.down = false;
+          pointerRef.current.active = false;
         }}
         onPointerLeave={() => {
           pointerRef.current.active = false;

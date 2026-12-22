@@ -99,10 +99,11 @@ export const CameraMirrorPip: React.FC<CameraMirrorPipProps> = ({
         isVisible ? 'opacity-100' : 'opacity-0 pointer-events-none fixed -left-[9999px]'
       }`}
     >
-      <div className="w-[208px] overflow-hidden rounded-lg border border-[#D4B888]/30 bg-[#1B1410]/90 shadow-xl">
-        <div className="relative h-[132px] w-full bg-[#120D0A]">
+      <div className="w-[128px] overflow-hidden rounded-lg border border-[#D4B888]/30 bg-[#1B1410]/90 shadow-xl sm:w-[208px]">
+        <div className="relative h-[86px] w-full bg-[#120D0A] sm:h-[132px]">
           <video
             ref={videoRef}
+            autoPlay
             playsInline
             muted
             className="h-full w-full -scale-x-100 object-cover opacity-80"
@@ -114,12 +115,12 @@ export const CameraMirrorPip: React.FC<CameraMirrorPipProps> = ({
             className="absolute inset-0 h-full w-full"
           />
           {status === 'loading' && (
-            <div className="absolute inset-0 flex items-center justify-center bg-[#120D0A]/80 px-3 text-center text-xs text-[#E8DFD1]">
+            <div className="absolute inset-0 flex items-center justify-center bg-[#120D0A]/80 px-2 text-center text-[10px] text-[#E8DFD1] sm:px-3 sm:text-xs">
               Starting hand tracking…
             </div>
           )}
         </div>
-        <div className="flex items-center justify-between border-t border-[#D4B888]/15 px-2.5 py-1.5 text-[11px] text-[#E8DFD1]/90">
+        <div className="flex items-center justify-between border-t border-[#D4B888]/15 px-2 py-1 text-[10px] text-[#E8DFD1]/90 sm:px-2.5 sm:py-1.5 sm:text-[11px]">
           <span className="truncate font-sans">
             {handDetected ? GESTURE_LABELS[currentGesture] : GESTURE_LABELS.NONE}
           </span>

@@ -7,7 +7,9 @@ import {
   SolsticeTrivia,
 } from '../types/xiaoHan';
 
-export const SCROLL_BACKDROP_SRC = '/src/assets/images/xuan_scroll_backdrop_1797575657118.jpg';
+import scrollBackdropUrl from '../assets/images/xuan_scroll_backdrop_1797575657118.jpg';
+
+export const SCROLL_BACKDROP_SRC = scrollBackdropUrl;
 
 export const PIGMENTS: Pigment[] = [
   {
@@ -254,6 +256,94 @@ export const BLOSSOM_BLUEPRINTS: BlossomBlueprint[] = [
     radiusScale: 0.092,
     rotationOffset: -0.44,
     branchAttach: { nx: 0.78, ny: 0.39 },
+  },
+];
+
+/**
+ * Vertical hanging-scroll (立轴) coordinates for mobile portrait viewports
+ * so every blossom and petal stays spacious and easily tappable with fingers.
+ */
+export const PORTRAIT_BLOSSOM_BLUEPRINTS: BlossomBlueprint[] = [
+  {
+    id: 0,
+    nineLabel: '1st Nine',
+    nx: 0.65,
+    ny: 0.135,
+    radiusScale: 0.145,
+    rotationOffset: -0.22,
+    branchAttach: { nx: 0.56, ny: 0.195 },
+  },
+  {
+    id: 1,
+    nineLabel: '2nd Nine',
+    nx: 0.35,
+    ny: 0.255,
+    radiusScale: 0.14,
+    rotationOffset: 0.14,
+    branchAttach: { nx: 0.45, ny: 0.30 },
+  },
+  {
+    id: 2,
+    nineLabel: '3rd Nine',
+    nx: 0.72,
+    ny: 0.325,
+    radiusScale: 0.145,
+    rotationOffset: 0.42,
+    branchAttach: { nx: 0.59, ny: 0.365 },
+  },
+  {
+    id: 3,
+    nineLabel: '4th Nine',
+    nx: 0.29,
+    ny: 0.435,
+    radiusScale: 0.142,
+    rotationOffset: -0.35,
+    branchAttach: { nx: 0.43, ny: 0.455 },
+  },
+  {
+    id: 4,
+    nineLabel: '5th Nine',
+    nx: 0.71,
+    ny: 0.515,
+    radiusScale: 0.148,
+    rotationOffset: 0.08,
+    branchAttach: { nx: 0.57, ny: 0.54 },
+  },
+  {
+    id: 5,
+    nineLabel: '6th Nine',
+    nx: 0.29,
+    ny: 0.615,
+    radiusScale: 0.14,
+    rotationOffset: 0.51,
+    branchAttach: { nx: 0.42, ny: 0.635 },
+  },
+  {
+    id: 6,
+    nineLabel: '7th Nine',
+    nx: 0.71,
+    ny: 0.70,
+    radiusScale: 0.144,
+    rotationOffset: -0.18,
+    branchAttach: { nx: 0.58, ny: 0.72 },
+  },
+  {
+    id: 7,
+    nineLabel: '8th Nine',
+    nx: 0.32,
+    ny: 0.795,
+    radiusScale: 0.142,
+    rotationOffset: 0.29,
+    branchAttach: { nx: 0.44, ny: 0.785 },
+  },
+  {
+    id: 8,
+    nineLabel: '9th Nine',
+    nx: 0.66,
+    ny: 0.855,
+    radiusScale: 0.14,
+    rotationOffset: -0.44,
+    branchAttach: { nx: 0.55, ny: 0.82 },
   },
 ];
 

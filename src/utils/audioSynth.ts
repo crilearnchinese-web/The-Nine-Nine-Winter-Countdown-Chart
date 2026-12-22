@@ -18,15 +18,21 @@ class XiaoHanAudio {
 
   private ensureContext(): AudioContext | null {
     if (this.muted || typeof window === 'undefined') return null;
-    if (!this.ctx) {
-      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return null;
-      this.ctx = new AudioCtx();
+    try {
+      if (!this.ctx) {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtx) return null;
+        this.ctx = new AudioCtx();
+      }
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    } catch {
+      return null;
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume();
-    }
-    return this.ctx;
   }
 
   public setMuted(muted: boolean) {
@@ -38,7 +44,18 @@ class XiaoHanAudio {
   }
 
   public unlock() {
-    this.ensureContext();
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    try {
+      // Play a silent 1-sample buffer to reliably unlock audio on iOS Safari
+      const buffer = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // Ignore unlock errors on restricted devices
+    }
   }
 
   public playPetalPaint(petalIndex: number, blossomComplete: boolean) {

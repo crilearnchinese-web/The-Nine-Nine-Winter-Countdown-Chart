@@ -228,8 +228,11 @@ export function useHandTracker() {
     setErrorMessage(null);
 
     try {
+      if (typeof window !== 'undefined' && !window.isSecureContext) {
+        throw new Error('INSECURE_CONTEXT');
+      }
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        throw new Error('Camera access is not supported in this browser. Please paint using mouse or touch.');
+        throw new Error('NO_MEDIA_DEVICES');
       }
 
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -245,22 +248,38 @@ export function useHandTracker() {
 
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+        await videoRef.current.play().catch(() => {});
       }
 
       if (!landmarkerRef.current) {
-        const vision = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
-        landmarkerRef.current = await HandLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: HAND_MODEL_URL,
-            delegate: 'GPU',
-          },
-          runningMode: 'VIDEO',
-          numHands: 1,
-          minHandDetectionConfidence: 0.55,
-          minHandPresenceConfidence: 0.55,
-          minTrackingConfidence: 0.55,
-        });
+        const base = (import.meta.env.BASE_URL || '/').replace(/\/?$/, '/');
+        const vision = await FilesetResolver.forVisionTasks(`${base}mediapipe/wasm`);
+        try {
+          landmarkerRef.current = await HandLandmarker.createFromOptions(vision, {
+            baseOptions: {
+              modelAssetPath: HAND_MODEL_URL,
+              delegate: 'GPU',
+            },
+            runningMode: 'VIDEO',
+            numHands: 1,
+            minHandDetectionConfidence: 0.55,
+            minHandPresenceConfidence: 0.55,
+            minTrackingConfidence: 0.55,
+          });
+        } catch {
+          // Automatic CPU fallback for iOS Safari / mobile browsers without compatible WebGL delegate
+          landmarkerRef.current = await HandLandmarker.createFromOptions(vision, {
+            baseOptions: {
+              modelAssetPath: HAND_MODEL_URL,
+              delegate: 'CPU',
+            },
+            runningMode: 'VIDEO',
+            numHands: 1,
+            minHandDetectionConfidence: 0.55,
+            minHandPresenceConfidence: 0.55,
+            minTrackingConfidence: 0.55,
+          });
+        }
       }
 
       activeRef.current = true;
@@ -273,12 +292,16 @@ export function useHandTracker() {
         streamRef.current = null;
       }
       const msg =
-        err instanceof DOMException &&
-        (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')
-          ? 'Camera permission denied. Mouse and touch brush mode remains active.'
-          : err instanceof DOMException && err.name === 'NotFoundError'
-            ? 'No camera detected. You can paint the blossoms with mouse or touch.'
-            : 'Hand motion tracking could not start. Mouse and touch brush mode is ready.';
+        err instanceof Error && err.message === 'INSECURE_CONTEXT'
+          ? 'Camera tracking requires HTTPS. You can paint with touch or mouse.'
+          : err instanceof Error && err.message === 'NO_MEDIA_DEVICES'
+            ? 'Camera access is not supported in this browser. Please paint using mouse or touch.'
+            : err instanceof DOMException &&
+                (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')
+              ? 'Camera permission denied. Mouse and touch brush mode remains active.'
+              : err instanceof DOMException && err.name === 'NotFoundError'
+                ? 'No camera detected. You can paint the blossoms with mouse or touch.'
+                : 'Hand motion tracking could not start. Mouse and touch brush mode is ready.';
       setStatus('error');
       setErrorMessage(msg);
       return false;

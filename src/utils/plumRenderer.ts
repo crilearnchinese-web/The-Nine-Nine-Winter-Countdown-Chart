@@ -3,6 +3,7 @@ import {
   LEGACY_PIGMENT_MAP,
   PIGMENT_MAP,
   PIGMENTS,
+  PORTRAIT_BLOSSOM_BLUEPRINTS,
   SCROLL_BACKDROP_SRC,
 } from '../constants/xiaoHanData';
 import {
@@ -24,6 +25,7 @@ export interface ScrollGeometry {
   scrollRect: PaperRect;
   paperRect: PaperRect;
   baseRadius: number;
+  isPortrait: boolean;
 }
 
 export interface HitPetalResult {
@@ -68,7 +70,49 @@ const PAPER_IN_CROP = {
   bottom: (0.782 - IMG_CROP.sy) / IMG_CROP.sh,
 };
 
+function isPortraitRect(paperRect: PaperRect): boolean {
+  return paperRect.h > paperRect.w * 1.05;
+}
+
+function getBlueprintsForRect(paperRect: PaperRect) {
+  return isPortraitRect(paperRect) ? PORTRAIT_BLOSSOM_BLUEPRINTS : BLOSSOM_BLUEPRINTS;
+}
+
 export function getScrollGeometry(width: number, height: number): ScrollGeometry {
+  const isPortrait = width < height * 0.92;
+
+  if (isPortrait) {
+    const sideMargin = Math.max(10, width * 0.032);
+    const topReserve = Math.max(82, Math.min(116, height * 0.115));
+    const bottomReserve = Math.max(92, Math.min(126, height * 0.128));
+
+    const availW = Math.max(220, width - sideMargin * 2);
+    const availH = Math.max(300, height - topReserve - bottomReserve);
+
+    const scrollW = Math.min(availW, 560, availH * 0.72);
+    const scrollH = availH;
+    const scrollX = (width - scrollW) * 0.5;
+    const scrollY = topReserve + (availH - scrollH) * 0.5;
+
+    const silkSide = Math.max(8, scrollW * 0.03);
+    const silkTop = Math.max(18, Math.min(30, scrollH * 0.04));
+    const silkBottom = Math.max(42, Math.min(54, scrollH * 0.088));
+
+    const paperX = scrollX + silkSide;
+    const paperY = scrollY + silkTop;
+    const paperW = scrollW - silkSide * 2;
+    const paperH = scrollH - silkTop - silkBottom;
+
+    const baseRadius = Math.min(paperW * 0.132, paperH * 0.086);
+
+    return {
+      scrollRect: { x: scrollX, y: scrollY, w: scrollW, h: scrollH },
+      paperRect: { x: paperX, y: paperY, w: paperW, h: paperH },
+      baseRadius,
+      isPortrait: true,
+    };
+  }
+
   const cropAspect = (16 * IMG_CROP.sw) / (9 * IMG_CROP.sh); // ~1.955
   const maxW = width * 0.98;
   const maxH = height * 0.90;
@@ -95,6 +139,7 @@ export function getScrollGeometry(width: number, height: number): ScrollGeometry
     scrollRect: { x: scrollX, y: scrollY, w: scrollW, h: scrollH },
     paperRect: { x: paperX, y: paperY, w: paperW, h: paperH },
     baseRadius,
+    isPortrait: false,
   };
 }
 
@@ -104,12 +149,15 @@ export function getBlossomCenter(
   time = 0,
   windImpulse = 0
 ): { x: number; y: number; radius: number } {
-  const bp = BLOSSOM_BLUEPRINTS[blossomIndex];
-  const swayAmp = (0.002 + windImpulse * 0.009) * (0.6 + bp.nx * 0.7);
+  const portrait = isPortraitRect(paperRect);
+  const bp = getBlueprintsForRect(paperRect)[blossomIndex];
+  const swayAmp = (0.002 + windImpulse * 0.009) * (0.6 + (portrait ? 1 - bp.ny : bp.nx) * 0.7);
   const swayX = Math.sin(time * 1.4 + bp.id * 0.9) * paperRect.w * swayAmp;
   const swayY = Math.cos(time * 1.1 + bp.id * 1.3) * paperRect.h * swayAmp * 0.5;
 
-  const radius = Math.min(paperRect.w * 0.086, paperRect.h * 0.148) * (bp.radiusScale / 0.088);
+  const radius = portrait
+    ? Math.min(paperRect.w * 0.132, paperRect.h * 0.086) * (bp.radiusScale / 0.142)
+    : Math.min(paperRect.w * 0.086, paperRect.h * 0.148) * (bp.radiusScale / 0.088);
   return {
     x: paperRect.x + bp.nx * paperRect.w + swayX,
     y: paperRect.y + bp.ny * paperRect.h + swayY,
@@ -194,7 +242,102 @@ function drawDeskAndScrollBackdrop(
   ctx.fillStyle = deskGrad;
   ctx.fillRect(0, 0, width, height);
 
-  if (backdropImg && backdropImg.complete && backdropImg.naturalWidth > 0) {
+  if (geom.isPortrait) {
+    const { scrollRect, paperRect } = geom;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0,0,0,0.58)';
+    ctx.shadowBlur = 28;
+    ctx.shadowOffsetY = 10;
+
+    // Pale blue-celadon silk hanging-scroll mount (立轴)
+    const silkGrad = ctx.createLinearGradient(
+      scrollRect.x,
+      scrollRect.y,
+      scrollRect.x + scrollRect.w,
+      scrollRect.y + scrollRect.h
+    );
+    silkGrad.addColorStop(0, '#C0CEC6');
+    silkGrad.addColorStop(0.5, '#AEC0B8');
+    silkGrad.addColorStop(1, '#BCCAC2');
+    ctx.fillStyle = silkGrad;
+    ctx.beginPath();
+    ctx.roundRect(scrollRect.x, scrollRect.y, scrollRect.w, scrollRect.h, 3);
+    ctx.fill();
+    ctx.restore();
+
+    // Subtle vertical woven-silk border sheen lines
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(scrollRect.x + 2, scrollRect.y + 4, scrollRect.w - 4, scrollRect.h - 8);
+
+    // Inner Xuan paper backing (aspect-preserving cover crop so texture never stretches)
+    if (backdropImg && backdropImg.complete && backdropImg.naturalWidth > 0) {
+      const iw = backdropImg.naturalWidth;
+      const ih = backdropImg.naturalHeight;
+      const srcX = iw * 0.215;
+      const srcY = ih * 0.308;
+      const srcW = iw * 0.57;
+      const srcH = ih * 0.474;
+      const srcAspect = srcW / srcH;
+      const dstAspect = paperRect.w / paperRect.h;
+
+      let cropX = srcX;
+      let cropY = srcY;
+      let cropW = srcW;
+      let cropH = srcH;
+
+      if (srcAspect > dstAspect) {
+        cropW = srcH * dstAspect;
+        cropX = srcX + (srcW - cropW) * 0.5;
+      } else {
+        cropH = srcW / dstAspect;
+        cropY = srcY + (srcH - cropH) * 0.5;
+      }
+
+      ctx.drawImage(
+        backdropImg,
+        cropX,
+        cropY,
+        cropW,
+        cropH,
+        paperRect.x,
+        paperRect.y,
+        paperRect.w,
+        paperRect.h
+      );
+    } else {
+      ctx.fillStyle = '#EFE6D5';
+      ctx.fillRect(paperRect.x, paperRect.y, paperRect.w, paperRect.h);
+    }
+
+    // Crisp silk mounting hairline around Xuan paper
+    ctx.strokeStyle = 'rgba(92, 82, 66, 0.42)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(paperRect.x, paperRect.y, paperRect.w, paperRect.h);
+
+    // Top & bottom rosewood hanging scroll rollers with subtle bronze caps
+    const rodH = Math.max(8, Math.min(12, scrollRect.h * 0.018));
+    const drawRoller = (ry: number) => {
+      const rodGrad = ctx.createLinearGradient(0, ry, 0, ry + rodH);
+      rodGrad.addColorStop(0, '#5E4332');
+      rodGrad.addColorStop(0.35, '#3E2A1E');
+      rodGrad.addColorStop(1, '#1E140E');
+      ctx.fillStyle = rodGrad;
+      ctx.beginPath();
+      ctx.roundRect(scrollRect.x - 8, ry, scrollRect.w + 16, rodH, rodH * 0.4);
+      ctx.fill();
+
+      ctx.fillStyle = '#9E7F4A';
+      ctx.beginPath();
+      ctx.roundRect(scrollRect.x - 10, ry + 1, 7, rodH - 2, 2);
+      ctx.roundRect(scrollRect.x + scrollRect.w + 3, ry + 1, 7, rodH - 2, 2);
+      ctx.fill();
+    };
+    drawRoller(scrollRect.y - rodH * 0.55);
+    drawRoller(scrollRect.y + scrollRect.h - rodH * 0.45);
+    ctx.restore();
+  } else if (backdropImg && backdropImg.complete && backdropImg.naturalWidth > 0) {
     const iw = backdropImg.naturalWidth;
     const ih = backdropImg.naturalHeight;
     const { scrollRect } = geom;
@@ -326,6 +469,88 @@ function drawPlumBranches(
     y: paperRect.y + ny * paperRect.h,
   });
 
+  const portrait = isPortraitRect(paperRect);
+  const blueprints = getBlueprintsForRect(paperRect);
+
+  if (portrait) {
+    const swayX = Math.sin(time * 1.4) * paperRect.w * (0.002 + windImpulse * 0.008);
+    const mainTrunk = [
+      p(0.50, 0.99),
+      p(0.52, 0.87),
+      p(0.45, 0.77),
+      p(0.58, 0.68),
+      p(0.43, 0.57),
+      p(0.57, 0.45),
+      p(0.46 + swayX * 0.0005, 0.34),
+      p(0.56 + swayX * 0.0008, 0.21),
+      p(0.62 + swayX * 0.001, 0.07),
+    ];
+
+    const baseThick = Math.max(7, paperRect.w * 0.036);
+    drawTaperedStroke(ctx, mainTrunk, baseThick * 1.18, baseThick * 0.14, '#4B4037', 0.42);
+    drawTaperedStroke(ctx, mainTrunk, baseThick * 0.86, baseThick * 0.09, '#231E1B', 0.92);
+
+    // Side ascending & arching twigs connecting the blossoms gracefully
+    const twigSets: { pts: [number, number][]; startW: number; endW: number }[] = [
+      { pts: [[0.51, 0.85], [0.40, 0.82], [0.28, 0.77]], startW: 0.42, endW: 0.08 },
+      { pts: [[0.52, 0.82], [0.62, 0.85], [0.74, 0.87]], startW: 0.36, endW: 0.07 },
+      { pts: [[0.57, 0.69], [0.66, 0.70], [0.78, 0.69]], startW: 0.36, endW: 0.07 },
+      { pts: [[0.44, 0.61], [0.35, 0.62], [0.24, 0.60]], startW: 0.34, endW: 0.07 },
+      { pts: [[0.56, 0.49], [0.65, 0.51], [0.78, 0.52]], startW: 0.34, endW: 0.07 },
+      { pts: [[0.45, 0.44], [0.35, 0.44], [0.23, 0.42]], startW: 0.32, endW: 0.06 },
+      { pts: [[0.55, 0.35], [0.66, 0.33], [0.78, 0.31]], startW: 0.30, endW: 0.06 },
+      { pts: [[0.47, 0.31], [0.38, 0.27], [0.31, 0.23]], startW: 0.28, endW: 0.06 },
+      { pts: [[0.57, 0.20], [0.66, 0.14], [0.74, 0.09]], startW: 0.24, endW: 0.05 },
+    ];
+    twigSets.forEach((t) => {
+      drawTaperedStroke(
+        ctx,
+        t.pts.map(([nx, ny]) => p(nx, ny)),
+        baseThick * t.startW,
+        baseThick * t.endW,
+        '#2A2320',
+        0.86
+      );
+    });
+
+    for (let i = 0; i < blueprints.length; i++) {
+      const bp = blueprints[i];
+      const center = getBlossomCenter(i, paperRect, time, windImpulse);
+      const attach = p(bp.branchAttach.nx, bp.branchAttach.ny);
+      drawTaperedStroke(
+        ctx,
+        [attach, { x: (attach.x + center.x) * 0.5, y: (attach.y + center.y) * 0.5 }, { x: center.x, y: center.y }],
+        baseThick * 0.16,
+        baseThick * 0.06,
+        '#2B2420',
+        0.85
+      );
+    }
+
+    const mossSpots = [
+      [0.51, 0.89], [0.47, 0.78], [0.55, 0.69], [0.45, 0.59],
+      [0.54, 0.47], [0.48, 0.36], [0.54, 0.24],
+    ];
+    ctx.save();
+    mossSpots.forEach(([mx, my], idx) => {
+      const pt = p(mx, my);
+      ctx.beginPath();
+      ctx.ellipse(
+        pt.x,
+        pt.y,
+        baseThick * (0.14 + (idx % 3) * 0.04),
+        baseThick * 0.11,
+        idx * 0.7,
+        0,
+        Math.PI * 2
+      );
+      ctx.fillStyle = idx % 2 === 0 ? 'rgba(30, 25, 22, 0.78)' : 'rgba(65, 58, 49, 0.55)';
+      ctx.fill();
+    });
+    ctx.restore();
+    return;
+  }
+
   const swayY = Math.sin(time * 1.4) * paperRect.h * (0.002 + windImpulse * 0.007);
 
   // Main gnarled S-curved trunk from bottom-left to upper-right
@@ -389,8 +614,8 @@ function drawPlumBranches(
   drawTaperedStroke(ctx, leftTwig, baseThick * 0.30, baseThick * 0.06, '#2A2320', 0.84);
 
   // Connective short pedicels & blossom stems
-  for (let i = 0; i < BLOSSOM_BLUEPRINTS.length; i++) {
-    const bp = BLOSSOM_BLUEPRINTS[i];
+  for (let i = 0; i < blueprints.length; i++) {
+    const bp = blueprints[i];
     const center = getBlossomCenter(i, paperRect, time, windImpulse);
     const attach = p(bp.branchAttach.nx, bp.branchAttach.ny);
     drawTaperedStroke(
@@ -478,14 +703,14 @@ function drawBlossom(
   suggestedPetalId: number | null,
   activePigment: PigmentId
 ) {
-  const bp = BLOSSOM_BLUEPRINTS[blossomIndex];
+  const bp = getBlueprintsForRect(paperRect)[blossomIndex];
   const center = getBlossomCenter(blossomIndex, paperRect, time, windImpulse);
   const blossomPetals = petals.slice(blossomIndex * 9, blossomIndex * 9 + 9);
   const allColored = blossomPetals.every((p) => p.coloredBy !== null);
 
   // Draw Nine-Nine label next to each blossom (1st Nine..9th Nine)
   ctx.save();
-  ctx.font = `600 ${Math.max(11, Math.round(center.radius * 0.25))}px "Fraunces", Georgia, serif`;
+  ctx.font = `600 ${Math.max(10.5, Math.round(center.radius * 0.25))}px "Fraunces", Georgia, serif`;
   ctx.fillStyle = allColored ? 'rgba(155, 38, 32, 0.88)' : 'rgba(65, 55, 48, 0.62)';
   ctx.textAlign = 'center';
   ctx.fillText(bp.nineLabel, center.x, center.y + center.radius * 1.24);
@@ -649,6 +874,39 @@ function drawScrollCalligraphy(
   paperRect: PaperRect
 ) {
   ctx.save();
+  const portrait = isPortraitRect(paperRect);
+
+  if (portrait) {
+    const fontSize = Math.max(19, Math.min(28, Math.round(paperRect.w * 0.08)));
+    const titleX = paperRect.x + Math.max(fontSize * 0.72, paperRect.w * 0.085);
+    const titleY = paperRect.y + Math.max(fontSize * 1.05, paperRect.h * 0.068);
+    const lineStep = fontSize * 1.08;
+    ctx.font = `400 ${fontSize}px "Ma Shan Zheng", serif`;
+    ctx.fillStyle = 'rgba(35, 30, 27, 0.84)';
+    ctx.textAlign = 'center';
+
+    const chars = ['九', '九', '消', '寒', '图'];
+    chars.forEach((ch, idx) => {
+      ctx.fillText(ch, titleX, titleY + idx * lineStep);
+    });
+
+    const enFontSize = Math.max(9.5, Math.min(12, Math.round(fontSize * 0.42)));
+    const enX = titleX + fontSize * 0.72;
+    const enY = titleY - fontSize * 0.62;
+    ctx.save();
+    ctx.translate(enX, enY);
+    ctx.rotate(Math.PI / 2);
+    ctx.font = `500 ${enFontSize}px "Fraunces", Georgia, serif`;
+    ctx.fillStyle = 'rgba(35, 30, 27, 0.62)';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('Nine-Nine Plum Scroll', 0, 0);
+    ctx.restore();
+
+    ctx.restore();
+    return;
+  }
+
   // Enlarged vertical Chinese title inscription at top-left of Xuan paper
   const fontSize = Math.max(24, Math.round(paperRect.h * 0.095));
   const titleX = paperRect.x + Math.max(fontSize * 0.85, paperRect.w * 0.048);
@@ -683,8 +941,46 @@ function drawScrollCalligraphy(
 function drawSilkInstructions(
   ctx: CanvasRenderingContext2D,
   scrollRect: PaperRect,
-  paperRect: PaperRect
+  paperRect: PaperRect,
+  isPortrait: boolean
 ) {
+  if (isPortrait) {
+    const bandTop = paperRect.y + paperRect.h;
+    const bandBottom = scrollRect.y + scrollRect.h;
+    const bandH = bandBottom - bandTop;
+    if (bandH < 24) return;
+
+    const centerX = scrollRect.x + scrollRect.w * 0.5;
+    const maxTextW = scrollRect.w - 22;
+    const lineSize = Math.max(9.5, Math.min(11.5, Math.round(scrollRect.w * 0.029)));
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(232, 240, 238, 0.48)';
+    ctx.beginPath();
+    ctx.roundRect(paperRect.x + 2, bandTop + 5, paperRect.w - 4, bandH - 12, 4);
+    ctx.fill();
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `500 ${lineSize}px "DM Sans", system-ui, sans-serif`;
+    ctx.fillStyle = 'rgba(28, 38, 40, 0.90)';
+    ctx.fillText(
+      'Tap: paint petal · Double-tap: full flower · Bar: color',
+      centerX,
+      bandTop + bandH * 0.34,
+      maxTextW
+    );
+    ctx.fillStyle = 'rgba(148, 38, 36, 0.88)';
+    ctx.fillText(
+      'Peace sign: bloom · Fist: color · Wave: blow snow & close card',
+      centerX,
+      bandTop + bandH * 0.66,
+      maxTextW
+    );
+    ctx.restore();
+    return;
+  }
+
   // Position cleanly inside the right pale blue-celadon silk brocade band of the scroll
   const panelLeft = scrollRect.x + scrollRect.w * 0.834;
   const panelRight = scrollRect.x + scrollRect.w * 0.962;
@@ -943,7 +1239,7 @@ export function renderPlumScrollScene(params: RenderFrameParams): ScrollGeometry
   const geom = getScrollGeometry(width, height);
 
   drawDeskAndScrollBackdrop(ctx, width, height, geom, backdropImg, paintedCount);
-  drawSilkInstructions(ctx, geom.scrollRect, geom.paperRect);
+  drawSilkInstructions(ctx, geom.scrollRect, geom.paperRect, geom.isPortrait);
   drawScrollCalligraphy(ctx, geom.paperRect);
   drawPlumBranches(ctx, geom.paperRect, time, windImpulse);
 

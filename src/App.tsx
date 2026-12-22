@@ -70,6 +70,10 @@ export default function App() {
   const [cameraNotice, setCameraNotice] = useState<string | null>(null);
   const [activeTrivia, setActiveTrivia] = useState<SolsticeTrivia | null>(null);
   const [finishedArtworkUrl, setFinishedArtworkUrl] = useState<string>('');
+  const [backdropReady, setBackdropReady] = useState(false);
+  const [fontsReady, setFontsReady] = useState(false);
+  const [bootDismissed, setBootDismissed] = useState(false);
+  const [hideLoaderNode, setHideLoaderNode] = useState(false);
 
   const canvasExportRef = useRef<HTMLCanvasElement | null>(null);
   const finishedArtworkGetterRef = useRef<(() => string) | null>(null);
@@ -122,6 +126,44 @@ export default function App() {
       setCameraNotice(trackerError);
     }
   }, [trackerError]);
+
+  // Wait for fonts & backdrop image (max 2.6s fallback so users are never stuck)
+  useEffect(() => {
+    let active = true;
+    const finishFonts = () => {
+      if (active) setFontsReady(true);
+    };
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(finishFonts).catch(finishFonts);
+    } else {
+      finishFonts();
+    }
+    const maxTimer = window.setTimeout(() => {
+      if (active) setBootDismissed(true);
+    }, 2600);
+    return () => {
+      active = false;
+      window.clearTimeout(maxTimer);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (backdropReady && fontsReady) {
+      const t = window.setTimeout(() => setBootDismissed(true), 220);
+      return () => window.clearTimeout(t);
+    }
+  }, [backdropReady, fontsReady]);
+
+  useEffect(() => {
+    if (bootDismissed) {
+      const t = window.setTimeout(() => setHideLoaderNode(true), 480);
+      return () => window.clearTimeout(t);
+    }
+  }, [bootDismissed]);
+
+  const handleBackdropReady = useCallback(() => {
+    setBackdropReady(true);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -350,48 +392,122 @@ export default function App() {
     });
   }, [activePigment]);
 
+  const downloadDataUrl = useCallback((dataUrl: string, filename: string) => {
+    try {
+      const parts = dataUrl.split(',');
+      const mimeMatch = parts[0]?.match(/:(.*?);/);
+      const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+      const binary = atob(parts[1] || '');
+      const len = binary.length;
+      const bytes = new Uint8Array(len);
+      for (let i = 0; i < len; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: mime });
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.download = filename;
+      link.href = blobUrl;
+      link.rel = 'noopener';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+    } catch {
+      try {
+        const link = document.createElement('a');
+        link.download = filename;
+        link.href = dataUrl;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      } catch {
+        setCameraNotice('Could not save image automatically. Long-press the finished artwork to save.');
+      }
+    }
+  }, []);
+
   const handleExportPng = useCallback(() => {
     const artworkUrl = finishedArtworkGetterRef.current?.() || finishedArtworkUrl;
     const canvas = canvasExportRef.current;
-    const href =
-      gameState === 'SPRING_ARRIVED' && artworkUrl
-        ? artworkUrl
-        : canvas?.toDataURL('image/png') || artworkUrl;
-    if (!href) return;
-    const link = document.createElement('a');
-    link.download = `winter_solstice_plum_scroll_${paintedCount}_petals.png`;
-    link.href = href;
-    link.click();
-  }, [finishedArtworkUrl, gameState, paintedCount]);
+    let href = '';
+    if (gameState === 'SPRING_ARRIVED' && artworkUrl) {
+      href = artworkUrl;
+    } else {
+      try {
+        href = canvas?.toDataURL('image/png') || artworkUrl;
+      } catch {
+        href = artworkUrl;
+      }
+    }
+    if (!href) {
+      setCameraNotice('Scroll image is not ready yet. Please try again in a moment.');
+      return;
+    }
+    downloadDataUrl(href, `winter_solstice_plum_scroll_${paintedCount}_petals.png`);
+  }, [downloadDataUrl, finishedArtworkUrl, gameState, paintedCount]);
 
   const handleExportFinishedArtworkPng = useCallback(() => {
     const artworkUrl = finishedArtworkGetterRef.current?.() || finishedArtworkUrl;
-    if (!artworkUrl) return;
-    const link = document.createElement('a');
-    link.download = 'winter_solstice_nine_nine_plum_artwork.png';
-    link.href = artworkUrl;
-    link.click();
-  }, [finishedArtworkUrl]);
+    if (!artworkUrl) {
+      setCameraNotice('Artwork is still preparing. Please try again in a moment.');
+      return;
+    }
+    downloadDataUrl(artworkUrl, 'winter_solstice_nine_nine_plum_artwork.png');
+  }, [downloadDataUrl, finishedArtworkUrl]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
       if (gameState === 'TITLE_MENU' && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
         handleStartWithPointer();
       } else if (e.key === 'Escape') {
-        if (gameState === 'PLAYING') {
+        if (activeTrivia) {
+          e.preventDefault();
+          dismissTrivia();
+        } else if (gameState === 'PLAYING') {
           setGameState('PAUSED');
         } else if (gameState === 'PAUSED') {
           setGameState('PLAYING');
         }
+      } else if (gameState === 'PLAYING') {
+        const keyNum = parseInt(e.key, 10);
+        if (keyNum >= 1 && keyNum <= PIGMENTS.length) {
+          e.preventDefault();
+          xiaoHanAudio.unlock();
+          xiaoHanAudio.playPigmentSwitch();
+          setActivePigment(PIGMENTS[keyNum - 1].id);
+        } else if (e.key === 'b' || e.key === 'B') {
+          if (paintedCount < 81) {
+            e.preventDefault();
+            handlePaintOneBlossomDemo();
+          }
+        } else if (e.key === 'm' || e.key === 'M') {
+          e.preventDefault();
+          handleToggleMute();
+        }
+      } else if ((e.key === 'm' || e.key === 'M') && gameState !== 'TITLE_MENU') {
+        e.preventDefault();
+        handleToggleMute();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [gameState, handleStartWithPointer]);
+  }, [
+    activeTrivia,
+    dismissTrivia,
+    gameState,
+    handlePaintOneBlossomDemo,
+    handleStartWithPointer,
+    handleToggleMute,
+    paintedCount,
+  ]);
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#18120E]">
+    <main className="relative h-[100dvh] w-screen overflow-hidden bg-[#18120E]">
       {/* Full-viewport 60fps Xuan Scroll Canvas */}
       <ScrollCanvas
         gameState={gameState}
@@ -404,14 +520,81 @@ export default function App() {
         onCyclePigment={handleCyclePigment}
         onWaveOpenPalm={handleWaveOpenPalm}
         onHoverChange={setHoveredInfo}
+        onBackdropReady={handleBackdropReady}
         canvasExportRef={canvasExportRef}
         finishedArtworkGetterRef={finishedArtworkGetterRef}
       />
 
+      {/* INITIAL LOADING SCREEN */}
+      {!hideLoaderNode && (
+        <div
+          aria-hidden={bootDismissed}
+          className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#18120E] px-6 transition-opacity duration-500 ${
+            bootDismissed ? 'pointer-events-none opacity-0' : 'opacity-100'
+          }`}
+        >
+          <svg
+            width="58"
+            height="58"
+            viewBox="0 0 64 64"
+            fill="none"
+            aria-hidden="true"
+            className="animate-pulse drop-shadow-lg"
+          >
+            <rect
+              x="4"
+              y="4"
+              width="56"
+              height="56"
+              rx="8"
+              fill="#B92B27"
+              stroke="#E8DFD1"
+              strokeOpacity="0.4"
+              strokeWidth="1.5"
+            />
+            <rect
+              x="9"
+              y="9"
+              width="46"
+              height="46"
+              rx="5"
+              stroke="#FAF5EC"
+              strokeOpacity="0.5"
+              strokeWidth="1"
+            />
+            <circle cx="32" cy="32" r="4" fill="#FAF5EC" />
+            {[0, 1, 2, 3, 4].map((idx) => {
+              const angle = (idx * 72 - 90) * (Math.PI / 180);
+              const px = 32 + Math.cos(angle) * 12;
+              const py = 32 + Math.sin(angle) * 12;
+              return (
+                <circle
+                  key={idx}
+                  cx={px}
+                  cy={py}
+                  r="5.5"
+                  fill="#FAF5EC"
+                  fillOpacity="0.92"
+                />
+              );
+            })}
+          </svg>
+          <h2 className="mt-5 font-serif-sc text-2xl font-semibold text-[#F6F0E4]">
+            Winter Solstice Plum Scroll
+          </h2>
+          <p className="mt-2 text-xs tracking-wide text-[#C8BBA7]/85">
+            Preparing scroll…
+          </p>
+          <div className="mt-4 h-0.5 w-36 overflow-hidden rounded-full bg-[#D4B888]/20">
+            <div className="h-full w-1/2 animate-[pulse_1.2s_ease-in-out_infinite] rounded-full bg-[#E5C37A]" />
+          </div>
+        </div>
+      )}
+
       {/* TITLE SCREEN OVERLAY */}
       {gameState === 'TITLE_MENU' && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center bg-[#140E0A]/64 px-6">
-          <div className="max-w-xl text-center">
+        <div className="safe-area-hud absolute inset-0 z-20 flex items-center justify-center overflow-y-auto bg-[#140E0A]/64 px-6 py-8">
+          <div className="my-auto max-w-xl text-center">
             {/* Bespoke SVG Traditional Seal Emblem */}
             <div className="mx-auto mb-5 flex justify-center">
               <svg
@@ -509,60 +692,71 @@ export default function App() {
 
       {/* ACTIVE GAMEPLAY PERIMETER HUD */}
       {gameState !== 'TITLE_MENU' && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex flex-col justify-between p-4 sm:p-5">
+        <div className="safe-area-hud pointer-events-none absolute inset-0 z-10 flex flex-col justify-between gap-2">
           {/* Top Perimeter Bar */}
-          <div className="flex items-start justify-between gap-4">
+          <div className="flex items-start justify-between gap-2 sm:gap-4">
             {/* Top-Left: Solar Progress & Verse */}
-            <div className="pointer-events-auto rounded-lg border border-[#D4B888]/20 bg-[#1B1410]/84 px-4 py-2.5 shadow-md">
-              <div className="flex items-center gap-2.5 text-sm text-[#F4EFE6]">
-                <span className="font-serif-sc font-semibold text-[#E5C37A]">
+            <div className="pointer-events-auto min-w-0 rounded-lg border border-[#D4B888]/20 bg-[#1B1410]/84 px-3 py-2 shadow-md sm:px-4 sm:py-2.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#F4EFE6] sm:text-sm">
+                <span className="font-serif-sc font-semibold text-[#E5C37A] whitespace-nowrap">
                   {solarPhase.nineName}
                 </span>
                 <span aria-hidden="true" className="text-[#D4B888]/40">
                   ·
                 </span>
-                <span className="tabular-nums">
-                  {paintedCount} / 81 Petals
+                <span className="tabular-nums whitespace-nowrap">
+                  {paintedCount} / 81
+                  <span className="hidden sm:inline"> Petals</span>
                 </span>
-                <span aria-hidden="true" className="text-[#D4B888]/40">
+                <span aria-hidden="true" className="hidden text-[#D4B888]/40 sm:inline">
                   ·
                 </span>
-                <span className="text-xs text-[#C8BBA7] tabular-nums">
+                <span className="hidden text-xs text-[#C8BBA7] tabular-nums whitespace-nowrap sm:inline">
                   {completedBlossomCount} / 9 Blossoms
                 </span>
                 {hoveredInfo && (
                   <>
-                    <span aria-hidden="true" className="text-[#D4B888]/40">
+                    <span aria-hidden="true" className="hidden text-[#D4B888]/40 md:inline">
                       ·
                     </span>
-                    <span className="text-xs text-[#E8DFD1]/85 tabular-nums">
+                    <span className="hidden text-xs text-[#E8DFD1]/85 tabular-nums whitespace-nowrap md:inline">
                       {hoveredInfo.blossomLabel}, Petal {hoveredInfo.petalNumber}
                     </span>
                   </>
                 )}
               </div>
-              <div className="mt-0.5 text-xs text-[#C8BBA7]/85">
+              <div className="mt-0.5 truncate text-[11px] text-[#C8BBA7]/85 sm:text-xs">
                 {solarPhase.verse}
               </div>
             </div>
 
             {/* Top-Right: Functional Controls */}
-            <div className="pointer-events-auto flex flex-wrap items-center justify-end gap-2">
+            <div className="pointer-events-auto flex shrink-0 items-center justify-end gap-1.5 sm:gap-2">
               <button
                 type="button"
                 onClick={handleToggleCamera}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                aria-label={
+                  trackerStatus === 'loading'
+                    ? 'Starting camera'
+                    : trackerStatus === 'active'
+                      ? 'Stop camera'
+                      : 'Start hand tracking'
+                }
+                title={
+                  trackerStatus === 'active' ? 'Stop Camera' : 'Hand Tracking'
+                }
+                className={`inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer sm:px-3.5 ${
                   trackerStatus === 'active'
                     ? 'border-[#C83228]/70 bg-[#B92B27]/90 text-[#FAF5EC]'
                     : 'border-[#D4B888]/25 bg-[#1B1410]/84 text-[#E8DFD1] hover:border-[#D4B888]/60'
                 }`}
               >
                 {trackerStatus === 'active' ? (
-                  <Camera className="h-3.5 w-3.5" />
+                  <Camera className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 ) : (
-                  <CameraOff className="h-3.5 w-3.5" />
+                  <CameraOff className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
                 )}
-                <span>
+                <span className="hidden sm:inline">
                   {trackerStatus === 'loading'
                     ? 'Starting…'
                     : trackerStatus === 'active'
@@ -575,16 +769,19 @@ export default function App() {
                 type="button"
                 onClick={handlePaintOneBlossomDemo}
                 disabled={paintedCount >= 81}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D4B888]/25 bg-[#1B1410]/84 px-3.5 py-2 text-xs font-medium text-[#E8DFD1] transition-colors duration-150 hover:border-[#D4B888]/60 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
+                aria-label="Bloom next flower"
+                title="Bloom Flower (B)"
+                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-lg border border-[#D4B888]/25 bg-[#1B1410]/84 px-2.5 py-2 text-xs font-medium text-[#E8DFD1] transition-colors duration-150 hover:border-[#D4B888]/60 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer sm:px-3.5"
               >
-                <Sparkles className="h-3.5 w-3.5 text-[#E5C37A]" />
-                <span>Bloom Flower</span>
+                <Sparkles className="h-4 w-4 text-[#E5C37A] sm:h-3.5 sm:w-3.5" />
+                <span className="hidden md:inline">Bloom Flower</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleToggleMute}
                 aria-label={muted ? 'Unmute audio' : 'Mute audio'}
+                title={muted ? 'Unmute (M)' : 'Mute (M)'}
                 className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-[#D4B888]/25 bg-[#1B1410]/84 px-2.5 py-2 text-[#E8DFD1] transition-colors duration-150 hover:border-[#D4B888]/60 cursor-pointer"
               >
                 {muted ? (
@@ -599,10 +796,12 @@ export default function App() {
                 onClick={() =>
                   setGameState((s) => (s === 'PAUSED' ? 'PLAYING' : 'PAUSED'))
                 }
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#D4B888]/25 bg-[#1B1410]/84 px-3.5 py-2 text-xs font-medium text-[#E8DFD1] transition-colors duration-150 hover:border-[#D4B888]/60 whitespace-nowrap shrink-0 cursor-pointer"
+                aria-label="Open guide"
+                title="Guide (Esc)"
+                className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center gap-1.5 rounded-lg border border-[#D4B888]/25 bg-[#1B1410]/84 px-2.5 py-2 text-xs font-medium text-[#E8DFD1] transition-colors duration-150 hover:border-[#D4B888]/60 whitespace-nowrap shrink-0 cursor-pointer sm:px-3.5"
               >
-                <HelpCircle className="h-3.5 w-3.5" />
-                <span>Guide</span>
+                <HelpCircle className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
+                <span className="hidden sm:inline">Guide</span>
               </button>
             </div>
           </div>
@@ -667,8 +866,8 @@ export default function App() {
             </div>
           )}
 
-          {/* Bottom Perimeter Bar: Camera PIP (Left) + Inkstone Pigments (Right) */}
-          <div className="flex items-end justify-between gap-4">
+          {/* Bottom Perimeter Bar: Camera PIP + Inkstone Pigments */}
+          <div className="flex flex-col items-stretch gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
             <div className="flex items-end">
               <CameraMirrorPip
                 videoRef={videoRef}
@@ -679,9 +878,9 @@ export default function App() {
               />
             </div>
 
-            {/* 5-Pigment Inkstone Bar */}
-            <div className="pointer-events-auto flex flex-wrap items-center gap-1.5 rounded-lg border border-[#D4B888]/25 bg-[#1B1410]/86 p-1.5 shadow-lg">
-              {PIGMENTS.map((pig) => {
+            {/* 5-Pigment Inkstone Bar (horizontally scrollable on narrow phones) */}
+            <div className="pointer-events-auto no-scrollbar mx-auto flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-[#D4B888]/25 bg-[#1B1410]/86 p-1.5 shadow-lg sm:mx-0 sm:gap-1.5">
+              {PIGMENTS.map((pig, idx) => {
                 const isActive = activePigment === pig.id;
                 return (
                   <button
@@ -692,46 +891,49 @@ export default function App() {
                       xiaoHanAudio.playPigmentSwitch();
                       setActivePigment(pig.id);
                     }}
-                    title={pig.description}
-                    className={`inline-flex min-h-[44px] items-center gap-2 rounded-md px-3 py-2 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer ${
+                    title={`${pig.description} (${idx + 1})`}
+                    aria-label={`Select ${pig.name}`}
+                    className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-medium transition-colors duration-150 whitespace-nowrap shrink-0 cursor-pointer sm:gap-2 sm:px-3 ${
                       isActive
                         ? 'bg-[#2E241E] text-[#FAF5EC] ring-1 ring-[#E5C37A]/70'
                         : 'text-[#C8BBA7] hover:bg-[#261D17] hover:text-[#F4EFE6]'
                     }`}
                   >
                     <span
-                      className={`h-3.5 w-3.5 rounded-full border shrink-0 ${
+                      className={`h-4 w-4 rounded-full border shrink-0 sm:h-3.5 sm:w-3.5 ${
                         pig.id === 'white'
                           ? 'border-[#A39988]/80'
                           : 'border-white/30'
                       }`}
                       style={{ backgroundColor: pig.hex }}
                     />
-                    <span>{pig.weatherLabel}</span>
+                    <span className="hidden sm:inline">{pig.weatherLabel}</span>
                   </button>
                 );
               })}
 
-              <div className="mx-0.5 h-6 w-px bg-[#D4B888]/20" aria-hidden="true" />
+              <div className="mx-0.5 h-6 w-px shrink-0 bg-[#D4B888]/20" aria-hidden="true" />
 
               <button
                 type="button"
                 onClick={handleExportPng}
+                aria-label="Save scroll as PNG"
                 title="Download painted scroll as PNG"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium text-[#E5C37A] transition-colors duration-150 hover:bg-[#261D17] whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-medium text-[#E5C37A] transition-colors duration-150 hover:bg-[#261D17] whitespace-nowrap shrink-0 cursor-pointer sm:px-3"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>Save</span>
+                <span className="hidden sm:inline">Save</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleResetScroll}
+                aria-label="Reset scroll"
                 title="Reset scroll to unpainted plum branch"
-                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium text-[#C8BBA7] transition-colors duration-150 hover:bg-[#261D17] hover:text-[#F4EFE6] whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-medium text-[#C8BBA7] transition-colors duration-150 hover:bg-[#261D17] hover:text-[#F4EFE6] whitespace-nowrap shrink-0 cursor-pointer sm:px-3"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                <span>Reset</span>
+                <span className="hidden sm:inline">Reset</span>
               </button>
             </div>
           </div>
@@ -740,8 +942,8 @@ export default function App() {
 
       {/* PAUSED / GESTURE GUIDE MODAL */}
       {gameState === 'PAUSED' && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#120D0A]/75 px-4">
-          <div className="w-full max-w-lg rounded-xl border border-[#D4B888]/30 bg-[#1E1612] p-7 shadow-2xl">
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#120D0A]/75 px-4 py-4">
+          <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-[#D4B888]/30 bg-[#1E1612] p-5 shadow-2xl sm:p-7">
             <h2 className="font-serif-sc text-2xl font-semibold text-[#F6F0E4]">
               Gestures & Solstice Tradition
             </h2>
@@ -823,13 +1025,13 @@ export default function App() {
 
       {/* VICTORY / SPRING ARRIVED MODAL: Frameless Finished Artwork + Solstice Blessing */}
       {gameState === 'SPRING_ARRIVED' && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#120D0A]/80 px-4">
-          <div className="flex w-full max-w-4xl flex-col items-center gap-5">
+        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#120D0A]/80 px-4 py-4">
+          <div className="flex max-h-[94dvh] w-full max-w-4xl flex-col items-center gap-4 overflow-y-auto sm:gap-5">
             {finishedArtworkUrl && (
               <img
                 src={finishedArtworkUrl}
                 alt="Completed Nine-Nine Winter Solstice Plum Blossom Painting"
-                className="max-h-[62vh] w-full rounded-sm object-contain shadow-2xl"
+                className="max-h-[58dvh] w-full rounded-sm object-contain shadow-2xl sm:max-h-[62dvh]"
               />
             )}
 
