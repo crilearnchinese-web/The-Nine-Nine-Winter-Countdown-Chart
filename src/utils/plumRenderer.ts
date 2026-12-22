@@ -875,12 +875,15 @@ function drawScrollCalligraphy(
   const portrait = isPortraitRect(paperRect);
 
   if (portrait) {
-    const fontSize = Math.max(19, Math.min(28, Math.round(paperRect.w * 0.08)));
-    const titleX = paperRect.x + Math.max(fontSize * 0.72, paperRect.w * 0.085);
-    const titleY = paperRect.y + Math.max(fontSize * 1.05, paperRect.h * 0.068);
-    const lineStep = fontSize * 1.08;
-    ctx.font = `400 ${fontSize}px "Ma Shan Zheng", serif`;
-    ctx.fillStyle = 'rgba(35, 30, 27, 0.84)';
+    // English larger than Chinese, tucked cleanly in top-left clearing Blossom 1 & Blossom 3
+    const enFontSize = Math.max(12.5, Math.min(16, Math.round(paperRect.w * 0.044)));
+    const zhFontSize = Math.max(11, Math.round(enFontSize * 0.88));
+    const titleX = paperRect.x + Math.max(zhFontSize * 0.85, paperRect.w * 0.068);
+    const titleY = paperRect.y + Math.max(zhFontSize * 1.15, paperRect.h * 0.055);
+    const lineStep = zhFontSize * 1.12;
+
+    ctx.font = `400 ${zhFontSize}px "Ma Shan Zheng", serif`;
+    ctx.fillStyle = 'rgba(35, 30, 27, 0.78)';
     ctx.textAlign = 'center';
 
     const chars = ['九', '九', '消', '寒', '图'];
@@ -888,30 +891,32 @@ function drawScrollCalligraphy(
       ctx.fillText(ch, titleX, titleY + idx * lineStep);
     });
 
-    const enFontSize = Math.max(9.5, Math.min(12, Math.round(fontSize * 0.42)));
-    const enX = titleX + fontSize * 0.72;
-    const enY = titleY - fontSize * 0.62;
+    const enX = titleX + Math.max(zhFontSize * 1.05, enFontSize * 0.96);
+    const enY = paperRect.y + Math.max(14, paperRect.h * 0.036);
     ctx.save();
     ctx.translate(enX, enY);
     ctx.rotate(Math.PI / 2);
-    ctx.font = `500 ${enFontSize}px "Fraunces", Georgia, serif`;
-    ctx.fillStyle = 'rgba(35, 30, 27, 0.62)';
+    ctx.font = `600 ${enFontSize}px "Fraunces", Georgia, serif`;
+    ctx.fillStyle = 'rgba(35, 30, 27, 0.86)';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('Nine-Nine Plum Scroll', 0, 0);
+    ctx.fillText('Cold-Dispelling Chart', 0, 0);
     ctx.restore();
 
     ctx.restore();
     return;
   }
 
-  // Enlarged vertical Chinese title inscription at top-left of Xuan paper
-  const fontSize = Math.max(24, Math.round(paperRect.h * 0.095));
-  const titleX = paperRect.x + Math.max(fontSize * 0.85, paperRect.w * 0.048);
-  const titleY = paperRect.y + paperRect.h * 0.16;
-  const lineStep = fontSize * 1.12;
-  ctx.font = `400 ${fontSize}px "Ma Shan Zheng", serif`;
-  ctx.fillStyle = 'rgba(35, 30, 27, 0.84)';
+  // Landscape: English title larger than vertical Chinese inscription, clear of Blossom 0
+  const enFontSize = Math.max(16, Math.round(paperRect.h * 0.056));
+  const zhFontSize = Math.max(14, Math.round(enFontSize * 0.88));
+  const titleX = paperRect.x + Math.max(zhFontSize * 0.82, paperRect.w * 0.036);
+  const enY = paperRect.y + paperRect.h * 0.13;
+  const titleY = enY + zhFontSize * 0.72;
+  const lineStep = zhFontSize * 1.16;
+
+  ctx.font = `400 ${zhFontSize}px "Ma Shan Zheng", serif`;
+  ctx.fillStyle = 'rgba(35, 30, 27, 0.78)';
   ctx.textAlign = 'center';
 
   const chars = ['九', '九', '消', '寒', '图'];
@@ -919,18 +924,15 @@ function drawScrollCalligraphy(
     ctx.fillText(ch, titleX, titleY + idx * lineStep);
   });
 
-  // English title written beside the vertical calligraphy
-  const enFontSize = Math.max(11, Math.round(fontSize * 0.34));
-  const enX = titleX + fontSize * 0.76;
-  const enY = titleY - fontSize * 0.70;
+  const enX = titleX + Math.max(zhFontSize * 1.08, enFontSize * 0.98);
   ctx.save();
   ctx.translate(enX, enY);
   ctx.rotate(Math.PI / 2);
-  ctx.font = `500 ${enFontSize}px "Fraunces", Georgia, serif`;
-  ctx.fillStyle = 'rgba(35, 30, 27, 0.64)';
+  ctx.font = `600 ${enFontSize}px "Fraunces", Georgia, serif`;
+  ctx.fillStyle = 'rgba(35, 30, 27, 0.86)';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('Nine-Nine Plum Scroll', 0, 0);
+  ctx.fillText('Cold-Dispelling Chart', 0, 0);
   ctx.restore();
 
   ctx.restore();
@@ -998,7 +1000,7 @@ function drawSilkInstructions(
   const items = [
     { label: 'Paint Petal', lines: ['Click or tap', 'a single petal'] },
     { label: 'Full Flower', lines: ['Double-click / tap', 'any flower'] },
-    { label: 'Switch Color', lines: ['Bottom bar', 'or keys 1–5'] },
+    { label: 'Switch Color', lines: ['Bottom bar', 'or keys 1 – 5'] },
     { label: 'Close Lore Card', lines: ['Click card or ×', '(or press Esc)'] },
   ];
 

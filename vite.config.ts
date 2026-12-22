@@ -9,6 +9,14 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'inject-og-image-url',
+        transformIndexHtml(html: string): string {
+          const base = (process.env.VITE_SITE_URL || process.env.APP_URL || '').replace(/\/+$/, '');
+          const ogImageUrl = base ? `${base}/og-image.jpg` : '/og-image.jpg';
+          return html.replaceAll('__OG_IMAGE_URL__', ogImageUrl);
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.

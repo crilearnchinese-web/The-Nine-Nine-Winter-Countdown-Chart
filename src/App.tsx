@@ -841,7 +841,7 @@ export default function App() {
               How to Paint & Solstice Tradition
             </h2>
             <p className="mt-2 text-xs leading-relaxed text-[#C8BBA7]">
-              Starting on the Winter Solstice, the Nine-Nine Plum Diagram invites you to paint 81 petals in fresh floral colors until spring returns. Complete any 9-petal flower to unlock a solstice story.
+              Starting on the Winter Solstice, the Cold-Dispelling Chart invites you to paint 81 petals in fresh floral colors until spring returns. Complete any 9-petal flower to unlock a solstice story.
             </p>
 
             <div className="mt-5 space-y-3 border-t border-[#D4B888]/15 pt-4 text-sm">
@@ -866,7 +866,7 @@ export default function App() {
                   Switch Color
                 </span>
                 <span className="text-right text-xs text-[#E8DFD1]/85">
-                  Pick from the bottom bar or press keys 1–5 for Red, Pink, Yellow, Purple, and White
+                  Pick from the bottom bar or press keys 1 – 5 for Red, Pink, Yellow, Purple, and White
                 </span>
               </div>
               <div className="flex items-baseline justify-between gap-4">

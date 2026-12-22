@@ -119,13 +119,13 @@ export const WINTER_SOLSTICE_TRIVIA: SolsticeTrivia[] = [
     blossomIndex: 0,
     nineLabel: '1st Nine',
     title: 'Counting 81 Days to Spring',
-    fact: 'Beginning on the Winter Solstice (Dongzhi), Ming and Qing households hung an ink plum scroll with 9 blossoms of 9 petals each – painting one petal a day to count down 81 days until winter gives way to warm spring.',
+    fact: 'Beginning on the Winter Solstice (Dongzhi), families in China\'s Ming and Qing dynasties hung a scroll of plum blossoms – nine flowers with nine uncolored petals each. Filling in one petal a day, they counted down 81 days until winter gave way to spring.',
   },
   {
     blossomIndex: 1,
     nineLabel: '2nd Nine',
     title: 'Longest Night, Returning Light',
-    fact: 'The Winter Solstice marks the shortest day and longest night of the year in the Northern Hemisphere – celebrated in ancient China as the moment yang warmth quietly begins to return.',
+    fact: 'The Winter Solstice marks the shortest day and longest night of the year in the Northern Hemisphere – celebrated in ancient China as the moment yang energy (warmth and light) begins to return.',
   },
   {
     blossomIndex: 2,
@@ -137,13 +137,13 @@ export const WINTER_SOLSTICE_TRIVIA: SolsticeTrivia[] = [
     blossomIndex: 3,
     nineLabel: '4th Nine',
     title: 'One of the Three Friends of Winter',
-    fact: 'Plum blossoms bloom bravely amidst frost and snow. Paired with pine and bamboo, the plum forms the "Three Friends of Winter," symbolizing resilience and quiet hope.',
+    fact: 'Plum blossoms bloom bravely amidst frost and snow. Together with pine and bamboo, they form the "Three Friends of Winter," symbolizing resilience and quiet hope.',
   },
   {
     blossomIndex: 4,
     nineLabel: '5th Nine',
     title: 'Dumplings North, Tangyuan South',
-    fact: 'On Winter Solstice evening, families in northern China gather over warm jiaozi dumplings, while southern households share sweet glutinous rice balls (tangyuan) symbolizing reunion.',
+    fact: 'On Winter Solstice evening, families in northern China gather over warm dumplings (jiaozi), while southern households share sweet glutinous rice balls (tangyuan) symbolizing reunion.',
   },
   {
     blossomIndex: 5,
@@ -161,13 +161,13 @@ export const WINTER_SOLSTICE_TRIVIA: SolsticeTrivia[] = [
     blossomIndex: 7,
     nineLabel: '8th Nine',
     title: '"Dongzhi is as Grand as New Year"',
-    fact: 'In imperial and folk tradition alike, the Winter Solstice rivaled Lunar New Year in importance, marked with ancestral offerings, winter mutton stew, and wishes for peaceful days ahead.',
+    fact: 'In imperial and folk tradition alike, the Winter Solstice rivaled Chinese New Year in importance, celebrated with ancestral offerings, steaming mutton stew, and wishes for peaceful days ahead.',
   },
   {
     blossomIndex: 8,
     nineLabel: '9th Nine',
     title: 'Petals Complete, Spring Awakens',
-    fact: 'When all 81 petals are finally colored at the end of the 9th Nine, winter cold yields to warm soil and spring plowing – bringing the painted winter plum branch into full bloom.',
+    fact: 'When all 81 petals are finally colored in at the end of the 9th Nine, winter cold yields to warm soil and spring plowing – bringing the painted winter plum branch into full bloom.',
   },
 ];
 
